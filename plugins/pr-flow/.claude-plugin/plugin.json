@@ -1,0 +1,15 @@
+{
+  "name": "pr-flow",
+  "description": "Scripted pull request flow: commit named files and open a PR, then merge it once it is ready",
+  "author": {
+    "name": "Ryan Spletzer"
+  },
+  "homepage": "https://github.com/ryanspletzer/agent-plugins/tree/main/plugins/pr-flow",
+  "repository": "https://github.com/ryanspletzer/agent-plugins",
+  "license": "Unlicense",
+  "keywords": [
+    "git",
+    "github",
+    "pull-request"
+  ]
+}

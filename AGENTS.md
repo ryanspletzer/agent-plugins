@@ -12,9 +12,22 @@ Cursor (Grok Build), and the Antigravity CLI.
 - `plugins/<name>/` — one directory per plugin, each with three manifests
   (`.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `.antigravity-plugin/plugin.json`)
   and its components (`skills/<skill>/SKILL.md`).
-- `.github/workflows/ci.yml` — markdownlint, actionlint, and manifest consistency checks.
+- `tests/<name>/` — pytest suites for a plugin's scripts, kept outside the plugin so installs stay lean.
+- `ruff.toml`, `Makefile` — one Python lint config and the verification targets.
+- `.github/workflows/ci.yml` — markdownlint, actionlint, ruff, pytest, and manifest consistency checks.
+
+## Commands
+
+- Everything: `make check`.
+- Lint and format check: `make lint`.
+- Tests: `make test`.
+- Markdown: `make docs`.
 
 ## Conventions
+
+- Skill scripts are PEP 723 standalone scripts run with `uv run --script`, with no dependencies where possible.
+  A script may import only from its own plugin directory,
+  because each tool installs a plugin as a self-contained copy.
 
 - All Markdown must pass `markdownlint-cli2` (config in `.markdownlint.yaml`):
   `npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules"`.

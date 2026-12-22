@@ -9,6 +9,8 @@
     "usernamehw.errorlens",
     "eamodio.gitlens",
     "davidanson.vscode-markdownlint",
-    "ms-vscode.powershell"
+    "ms-vscode.powershell",
+    "ms-python.python",
+    "charliermarsh.ruff"
   ]
 }

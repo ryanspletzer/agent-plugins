@@ -8,9 +8,14 @@
       "name": "powershell-style",
       "source": "plugins/powershell-style",
       "description": "PowerShell best practices and style guidance based on PoshCode/PowerShellPracticeAndStyle"
+    },
+    {
+      "name": "pr-flow",
+      "source": "plugins/pr-flow",
+      "description": "Scripted pull request flow: commit named files and open a PR, then merge it once it is ready"
     }
   ],
   "metadata": {
-    "description": "Ryan Spletzer's agent plugins: house skills for PowerShell style and more"
+    "description": "Ryan Spletzer's agent plugins: house skills for pull requests, PowerShell style, and more"
   }
 }

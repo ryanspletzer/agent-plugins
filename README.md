@@ -8,6 +8,7 @@ OpenAI Codex CLI, GitHub Copilot CLI, Cursor (Grok Build), and the Antigravity C
 
 | Plugin | What it adds | License |
 | ------ | ------------ | ------- |
+| [`pr-flow`](plugins/pr-flow/README.md) | Scripted pull request flow: commit named files and open a PR, then merge it once it is ready | Unlicense |
 | [`powershell-style`](plugins/powershell-style/README.md) | PowerShell best practices and style guidance, based on the PoshCode Practice and Style guide | CC BY-SA 4.0 |
 
 ## Install
@@ -76,9 +77,14 @@ plugins/<name>/
 ├── .cursor-plugin/plugin.json
 ├── .antigravity-plugin/plugin.json
 └── skills/<skill>/SKILL.md
+tests/<name>/                     # pytest suites for a plugin's scripts
 ```
 
+Tests live outside the plugin directories so installs do not carry them.
+
 ## Local development
+
+`make check` runs ruff, the pytest suites, and markdownlint.
 
 Load a plugin from the working tree, without installing:
 
