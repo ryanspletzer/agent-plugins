@@ -1,22 +1,31 @@
-# powershell-style
+# agent-plugins
 
-A plugin and single-plugin marketplace that ships the `powershell-style` skill,
-based on the PoshCode PowerShell Practice and Style guide.
-It targets Claude Code and the Antigravity CLI.
+A multi-plugin marketplace of agent skills.
+It targets Claude (claude.ai and Claude Code), Codex CLI, Copilot CLI,
+Cursor (Grok Build), and the Antigravity CLI.
 
 ## Layout
 
-- `skills/powershell-style/SKILL.md` — the skill entry point with the quick reference.
-- `skills/powershell-style/references/` — detailed topic guides
-  (naming, functions, error handling, output, documentation, performance, security).
-- `.claude-plugin/` — Claude Code `plugin.json` and `marketplace.json`.
-- `.antigravity-plugin/plugin.json` — Antigravity CLI manifest.
-- `.github/workflows/ci.yml` — markdownlint and actionlint checks.
+- `.claude-plugin/marketplace.json` — the catalog Claude, Codex CLI, and Copilot CLI read.
+  The marketplace name is `ryanspletzer`.
+- `.cursor-plugin/marketplace.json` — the same catalog in Cursor's format.
+- `plugins/<name>/` — one directory per plugin, each with three manifests
+  (`.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `.antigravity-plugin/plugin.json`)
+  and its components (`skills/<skill>/SKILL.md`).
+- `.github/workflows/ci.yml` — markdownlint, actionlint, and manifest consistency checks.
 
 ## Conventions
 
 - All Markdown must pass `markdownlint-cli2` (config in `.markdownlint.yaml`):
   `npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules"`.
 - Use semantic line breaks (one sentence per line).
-- Keep the plugin manifests consistent with each other when changing the name or version.
+- Adding a plugin means adding its directory and an entry in both marketplace files.
+  CI fails when the two catalogs list different plugins or a listed plugin lacks a manifest.
+- Keep a plugin's three manifests consistent with each other when changing its name or version.
+- The Claude manifest carries no `version`, so Claude Code tracks the commit;
+  the Antigravity and Cursor manifests carry one because their validators expect it.
+- Skills reference their bundled files by path relative to the skill directory,
+  never by an absolute or home-relative path, so they work wherever a tool installs them.
+- A plugin derived from differently licensed material carries its own `LICENSE`;
+  everything else falls under the root Unlicense.
 - `AGENTS.md` is the only agent-instruction file; do not add a `CLAUDE.md`.

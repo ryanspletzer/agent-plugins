@@ -1,0 +1,16 @@
+{
+  "name": "powershell-style",
+  "version": "1.0.0",
+  "description": "PowerShell best practices and style guidance based on PoshCode/PowerShellPracticeAndStyle",
+  "author": {
+    "name": "Ryan Spletzer"
+  },
+  "homepage": "https://github.com/ryanspletzer/agent-plugins/tree/main/plugins/powershell-style",
+  "repository": "https://github.com/ryanspletzer/agent-plugins",
+  "license": "CC-BY-SA-4.0",
+  "keywords": [
+    "powershell",
+    "style",
+    "best-practices"
+  ]
+}

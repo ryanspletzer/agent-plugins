@@ -6,8 +6,11 @@
   "plugins": [
     {
       "name": "powershell-style",
-      "source": "./",
+      "source": "./plugins/powershell-style",
       "description": "PowerShell best practices and style guidance based on PoshCode/PowerShellPracticeAndStyle"
     }
-  ]
+  ],
+  "metadata": {
+    "description": "Ryan Spletzer's agent plugins: house skills for PowerShell style and more"
+  }
 }

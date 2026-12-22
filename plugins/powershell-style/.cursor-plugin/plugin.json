@@ -5,8 +5,12 @@
   "author": {
     "name": "Ryan Spletzer"
   },
-  "homepage": "https://github.com/ryanspletzer/powershell-style",
-  "repository": "https://github.com/ryanspletzer/powershell-style",
   "license": "CC-BY-SA-4.0",
-  "keywords": ["powershell", "style", "best-practices"]
+  "keywords": [
+    "powershell",
+    "style",
+    "best-practices"
+  ],
+  "homepage": "https://github.com/ryanspletzer/agent-plugins/tree/main/plugins/powershell-style",
+  "repository": "https://github.com/ryanspletzer/agent-plugins"
 }
