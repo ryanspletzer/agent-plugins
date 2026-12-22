@@ -1,135 +1,93 @@
-# PowerShell Style Skill
+# agent-plugins
 
-A Claude Code skill providing PowerShell best practices and style guidance,
-based on the community-driven
-[PoshCode/PowerShellPracticeAndStyle](https://github.com/PoshCode/PowerShellPracticeAndStyle)
-guide.
+Ryan Spletzer's plugin marketplace for AI coding agents.
+One repository serves Claude (claude.ai, Claude Code, cloud sessions),
+OpenAI Codex CLI, GitHub Copilot CLI, Cursor (Grok Build), and the Antigravity CLI.
 
-## Purpose
+## Plugins
 
-This skill helps Claude write clean, maintainable PowerShell code by providing:
+| Plugin | What it adds | License |
+| ------ | ------------ | ------- |
+| [`powershell-style`](plugins/powershell-style/README.md) | PowerShell best practices and style guidance, based on the PoshCode Practice and Style guide | CC BY-SA 4.0 |
 
-- **Naming conventions** - Verb-Noun patterns, parameter naming, case rules
-- **Function structure** - Advanced functions, CmdletBinding, validation
-- **Error handling** - Try/catch patterns, terminating errors, best practices
-- **Output formatting** - Stream selection, pipeline output, object design
-- **Documentation** - Comment-based help, parameter docs, commenting rules
-- **Performance** - Measurement, readability trade-offs, performance hierarchy
-- **Security** - PSCredential, SecureString, credential persistence
+## Install
 
-## Installation
+The marketplace is named `ryanspletzer`.
 
-### As a Claude Code plugin
+### Claude (claude.ai, cloud sessions, Claude Code)
 
-This repository is both a plugin and its own single-plugin marketplace.
-Add the marketplace, then install the plugin:
+Add the marketplace to your claude.ai account:
+open [claude.ai/customize/plugins](https://claude.ai/customize/plugins),
+choose **Add > Add marketplace**, and enter `ryanspletzer/agent-plugins`.
+Then turn on the plugins you want.
+They load in chat and cloud sessions,
+and sync to Claude Code in the terminal as `<plugin>@synced` the next time it starts.
+
+To install in Claude Code only, without the account:
 
 ```text
-/plugin marketplace add ryanspletzer/powershell-style
+/plugin marketplace add ryanspletzer/agent-plugins
 /plugin install powershell-style@ryanspletzer
 ```
 
-The skill is then available as `powershell-style:powershell-style`.
+Use one of the two routes, not both, or the plugin loads twice.
 
-To declare it in `~/.claude/settings.json` instead:
+### Codex CLI
 
-```json
-{
-  "extraKnownMarketplaces": {
-    "ryanspletzer": {
-      "source": {
-        "source": "github",
-        "repo": "ryanspletzer/powershell-style"
-      }
-    }
-  },
-  "enabledPlugins": {
-    "powershell-style@ryanspletzer": true
-  }
-}
+```bash
+codex plugin marketplace add ryanspletzer/agent-plugins
 ```
 
-Pick up new commits with:
+Then enable plugins from `/plugins` in the TUI.
+
+### GitHub Copilot CLI
+
+```bash
+copilot plugin marketplace add ryanspletzer/agent-plugins
+copilot plugin install powershell-style@ryanspletzer
+```
+
+### Cursor (Grok Build)
+
+```bash
+cursor-agent plugin marketplace add https://github.com/ryanspletzer/agent-plugins
+```
+
+Then install plugins from the Marketplace tab of `/plugin`.
+
+### Antigravity CLI
+
+`agy` has no third-party marketplaces, so install each plugin by its folder URL:
+
+```bash
+agy plugin install https://github.com/ryanspletzer/agent-plugins/tree/main/plugins/powershell-style
+```
+
+The install is a copy.
+Re-run the command to pick up new commits.
+
+## Layout
 
 ```text
-/plugin marketplace update ryanspletzer
+.claude-plugin/marketplace.json   # catalog for Claude, Codex, and Copilot CLI
+.cursor-plugin/marketplace.json   # catalog for Cursor (Grok Build)
+plugins/<name>/
+├── .claude-plugin/plugin.json
+├── .cursor-plugin/plugin.json
+├── .antigravity-plugin/plugin.json
+└── skills/<skill>/SKILL.md
 ```
 
-### As an Antigravity CLI plugin
+## Local development
 
-`agy` reads the native manifest in `.antigravity-plugin/plugin.json`.
-Install straight from GitHub:
+Load a plugin from the working tree, without installing:
 
 ```bash
-agy plugin install https://github.com/ryanspletzer/powershell-style
+claude --plugin-dir ~/git/agent-plugins/plugins/powershell-style
 ```
-
-The install is a copy, not a tracked marketplace entry.
-Re-run the same command to pick up new commits.
-
-### Local development
-
-Load the working tree directly, without installing:
-
-```bash
-claude --plugin-dir ~/git/powershell-style
-```
-
-### As a standalone skill
-
-Copy or symlink the skill directory into your skills folder:
-
-```bash
-ln -s ~/git/powershell-style/skills/powershell-style ~/.claude/skills/powershell-style
-```
-
-## Files
-
-| File | Description |
-|------|-------------|
-| `.claude-plugin/plugin.json` | Claude Code plugin manifest |
-| `.claude-plugin/marketplace.json` | Marketplace manifest listing this plugin |
-| `.antigravity-plugin/plugin.json` | Antigravity CLI plugin manifest |
-| `skills/powershell-style/SKILL.md` | Main skill file with quick reference and core guidance |
-| `skills/powershell-style/references/naming.md` | Detailed naming conventions |
-| `skills/powershell-style/references/functions.md` | Advanced function patterns |
-| `skills/powershell-style/references/error-handling.md` | Error handling philosophy |
-| `skills/powershell-style/references/output.md` | Output stream guidance |
-| `skills/powershell-style/references/documentation.md` | Comment-based help and commenting rules |
-| `skills/powershell-style/references/performance.md` | Performance measurement and trade-offs |
-| `skills/powershell-style/references/security.md` | Credentials, SecureString, and persistence |
-| `LICENSE` | CC BY-SA 4.0 license |
-| `README.md` | This file |
-
-## Complementary Tools
-
-This skill works alongside:
-
-- **PowerShell Editor Services LSP** - Code intelligence, go-to-definition
-- **PSScriptAnalyzer** - Static analysis for code issues
-
-The skill provides higher-level design guidance,
-while these tools catch syntax-level issues.
-
-## Quick Reference
-
-| Topic | Key Rule |
-|-------|----------|
-| Function names | `Verb-Noun` with approved verbs |
-| Parameters | Full names, PascalCase, explicit types |
-| Indentation | 4 spaces (not tabs) |
-| Braces | Opening brace on same line (OTBS) |
-| Line length | 115 characters max |
-| Output | Objects via pipeline, not `Write-Host` |
-
-## Attribution
-
-Based on [PoshCode/PowerShellPracticeAndStyle](https://github.com/PoshCode/PowerShellPracticeAndStyle)
-by Don Jones, Matt Penny, Carlos Perez, Joel Bennett, and the PowerShell community.
 
 ## License
 
-[Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)](LICENSE)
-
-This license matches the original PoshCode guide,
-ensuring derivative works maintain the same open licensing terms.
+The repository is released under [the Unlicense](LICENSE),
+except where a plugin directory carries its own `LICENSE` file.
+`plugins/powershell-style` is CC BY-SA 4.0, matching the PoshCode guide it derives from.
