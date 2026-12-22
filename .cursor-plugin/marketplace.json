@@ -18,6 +18,11 @@
       "name": "house-baseline",
       "source": "plugins/house-baseline",
       "description": "House standards for GitHub repos and code: always-on rules, repo settings, rulesets, standard files, CI, and per-language tooling rules"
+    },
+    {
+      "name": "dep-hygiene",
+      "source": "plugins/dep-hygiene",
+      "description": "Dependency hygiene checks and fixes: cool-downs, pinned tools, stale uv locks, uv pins, and Dependabot pull requests"
     }
   ],
   "metadata": {
