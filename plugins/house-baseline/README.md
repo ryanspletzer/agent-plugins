@@ -5,7 +5,7 @@ Ryan Spletzer's house standards, as three skills an agent reads before it sets u
 | Skill | What it covers |
 | ----- | -------------- |
 | `repo-baseline` | GitHub repo settings, the `protect-main` ruleset, security features, standard files, CI layout, Dependabot, and releases, with scripts that audit drift and apply the settings |
-| `house-rules` | The always-on rules, for sessions that do not load the global agent instructions: Markdown style, git workflow, GitHub Actions hardening, Python packaging with uv, and PowerShell module management |
+| `house-rules` | The rules for every change: Markdown style, git workflow, GitHub Actions hardening, Python packaging with uv, and PowerShell module management |
 | `code-baseline` | Per-language tooling rules for Python, TypeScript, shell, PowerShell, C#, and YAML, the three-day dependency cool-down, and a scaffold for the Python configuration |
 
 Each skill is a short entry point plus reference files, so an agent loads only the topic in hand.
@@ -22,9 +22,9 @@ Templates live in each skill's `assets/` directory.
 
 The baselines describe repos owned by `ryanspletzer` and are opinionated on purpose.
 They do not apply to forks or to other people's repos.
-`house-rules` holds a verbatim copy of the global agent instructions (`~/.agents/AGENTS.md` in the home repo),
-which stay the source of truth.
-A session that already has those instructions loaded follows them and ignores the copy.
+`house-rules` is the source of truth for the house rules.
+The global agent instructions in the home repo (`~/.agents/AGENTS.md`) only point to it,
+so the rules live in one place and reach every session that has this plugin.
 
 ## Safety
 
