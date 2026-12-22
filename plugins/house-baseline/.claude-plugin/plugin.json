@@ -1,0 +1,16 @@
+{
+  "name": "house-baseline",
+  "description": "House baselines for GitHub repos and code: repo settings, rulesets, standard files, CI, and per-language tooling rules",
+  "author": {
+    "name": "Ryan Spletzer"
+  },
+  "homepage": "https://github.com/ryanspletzer/agent-plugins/tree/main/plugins/house-baseline",
+  "repository": "https://github.com/ryanspletzer/agent-plugins",
+  "license": "Unlicense",
+  "keywords": [
+    "github",
+    "repository",
+    "conventions",
+    "tooling"
+  ]
+}

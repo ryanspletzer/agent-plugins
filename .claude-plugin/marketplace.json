@@ -13,9 +13,14 @@
       "name": "pr-flow",
       "source": "./plugins/pr-flow",
       "description": "Scripted pull request flow: commit named files and open a PR, then merge it once it is ready"
+    },
+    {
+      "name": "house-baseline",
+      "source": "./plugins/house-baseline",
+      "description": "House baselines for GitHub repos and code: repo settings, rulesets, standard files, CI, and per-language tooling rules"
     }
   ],
   "metadata": {
-    "description": "Ryan Spletzer's agent plugins: house skills for pull requests, PowerShell style, and more"
+    "description": "Ryan Spletzer's agent plugins: house skills for pull requests, repo and code baselines, PowerShell style, and more"
   }
 }
