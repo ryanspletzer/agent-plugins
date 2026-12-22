@@ -1,0 +1,16 @@
+{
+  "name": "dep-hygiene",
+  "description": "Dependency hygiene checks and fixes: cool-downs, pinned tools, stale uv locks, uv pins, and Dependabot pull requests",
+  "author": {
+    "name": "Ryan Spletzer"
+  },
+  "homepage": "https://github.com/ryanspletzer/agent-plugins/tree/main/plugins/dep-hygiene",
+  "repository": "https://github.com/ryanspletzer/agent-plugins",
+  "license": "Unlicense",
+  "keywords": [
+    "dependencies",
+    "dependabot",
+    "uv",
+    "github-actions"
+  ]
+}
