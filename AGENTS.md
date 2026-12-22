@@ -41,4 +41,6 @@ Cursor (Grok Build), and the Antigravity CLI.
   never by an absolute or home-relative path, so they work wherever a tool installs them.
 - A plugin derived from differently licensed material carries its own `LICENSE`;
   everything else falls under the root Unlicense.
+- `plugins/house-baseline/skills/house-rules/references/global-instructions.md` is a verbatim copy of
+  `~/.agents/AGENTS.md` in the home repo; change the rules there first, then copy the file unchanged.
 - `AGENTS.md` is the only agent-instruction file; do not add a `CLAUDE.md`.

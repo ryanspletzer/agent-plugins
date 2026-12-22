@@ -1,6 +1,6 @@
 # Python
 
-Packaging and invocation rules (uv only, no bare `python`) live in your global agent instructions (`~/.agents/AGENTS.md`).
+Packaging and invocation rules (uv only, no bare `python`) live in the house rules (the `house-rules` skill).
 
 ## Project setup
 

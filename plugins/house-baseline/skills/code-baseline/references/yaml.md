@@ -6,5 +6,5 @@
   it checks validity (syntax, duplicate keys), not style.
 - Quote strings that YAML would otherwise retype: `"on"`, `"yes"`, `"no"`, version numbers like `"3.10"`.
 - GitHub Actions workflows must also pass actionlint;
-  the hardening rules for them are in your global agent instructions (`~/.agents/AGENTS.md`).
+  the hardening rules for them are in the house rules (the `house-rules` skill).
 - Ansible content must pass `ansible-lint`.

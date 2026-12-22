@@ -18,7 +18,7 @@ Minimum jobs:
 ## Workflow hardening
 
 The always-on rules (SHA pins, read-only top-level permissions, `persist-credentials: false`)
-are in your global agent instructions (`~/.agents/AGENTS.md`).
+are in the house rules (the `house-rules` skill).
 In addition:
 
 - Grant extra permissions per job, never at the top level.

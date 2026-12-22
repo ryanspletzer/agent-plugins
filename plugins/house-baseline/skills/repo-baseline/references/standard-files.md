@@ -66,4 +66,4 @@ GitHub applies them to every public repo in the account that lacks its own file 
   Place it with the `devcontainer` skill's scaffold, never by hand;
   every other repo runs in a container through that skill's launcher with nothing committed.
 - `CODEOWNERS` and a pull request template: not used; Ryan is the sole owner,
-  and the pull request body rules live in your global agent instructions (`~/.agents/AGENTS.md`).
+  and the pull request body rules live in the house rules (the `house-rules` skill).

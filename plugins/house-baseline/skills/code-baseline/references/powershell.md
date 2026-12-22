@@ -1,7 +1,7 @@
 # PowerShell
 
 Style (naming, function structure, error handling, output) comes from the `powershell-style` skill.
-Module management (PSResourceGet only) is in your global agent instructions (`~/.agents/AGENTS.md`).
+Module management (PSResourceGet only) is in the house rules (the `house-rules` skill).
 This file covers only what a repo must set up.
 
 ## Scripts and modules

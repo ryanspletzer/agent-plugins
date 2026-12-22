@@ -8,8 +8,8 @@ description: >-
 # Repo Baseline
 
 The baseline covers repos Ryan owns that are neither forks nor archived.
-Branch, commit, pull request, and merge conventions live in
-your global agent instructions (`~/.agents/AGENTS.md` on Ryan's machines), not here.
+Branch, commit, pull request, and merge conventions live in the house rules, not here:
+the always-on global instructions, or the `house-rules` skill where those are not loaded.
 Read only the reference file the task needs.
 Paths below are relative to this skill's directory,
 the base directory your harness reports when it loads the skill.

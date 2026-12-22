@@ -17,7 +17,7 @@
     {
       "name": "house-baseline",
       "source": "./plugins/house-baseline",
-      "description": "House baselines for GitHub repos and code: repo settings, rulesets, standard files, CI, and per-language tooling rules"
+      "description": "House standards for GitHub repos and code: always-on rules, repo settings, rulesets, standard files, CI, and per-language tooling rules"
     }
   ],
   "metadata": {
