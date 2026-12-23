@@ -12,7 +12,31 @@ Templates are in `assets/`; copy them, then adapt to the repo.
 | `.editorconfig` | From `assets/editorconfig` |
 | `.gitattributes` | From `assets/gitattributes`; LF everywhere |
 | `.markdownlint.yaml` | From `assets/markdownlint.yaml`; YAML, `line_length: 120` |
-| `.vscode/extensions.json` | Base extensions plus what the project needs |
+| `.vscode/extensions.json` | The base extensions below, plus what the project needs |
+
+## VS Code extensions
+
+`.vscode/extensions.json` lists under `recommendations` only the extension IDs the project needs.
+On Ryan's machines a shell-level `code` function reads the file
+and disables every extension it does not list, so a missing ID means a missing tool.
+When the file already exists, merge into it rather than replacing it.
+
+Every repo lists these base extensions, whatever its language:
+
+| Extension ID | What it is for |
+| ------------ | -------------- |
+| `anthropic.claude-code` | Claude Code IDE integration |
+| `github.copilot` | GitHub Copilot completions |
+| `github.copilot-chat` | GitHub Copilot chat |
+| `editorconfig.editorconfig` | EditorConfig support, which VS Code lacks natively |
+| `oderwat.indent-rainbow` | Rainbow indent guides |
+| `streetsidesoftware.code-spell-checker` | Spell checking for code and comments |
+| `usernamehw.errorlens` | Inline errors and warnings |
+| `eamodio.gitlens` | Git blame, history, and annotations |
+
+Add the project's own on top:
+language support, linters, formatters, debuggers, and framework tools
+(for example `davidanson.vscode-markdownlint`, `ms-python.python`, `charliermarsh.ruff`).
 
 ## Gated tier adds
 
