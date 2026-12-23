@@ -1,6 +1,6 @@
 # pr-flow
 
-Three scripted skills that take a change from the working tree to a merged pull request.
+Four scripted skills that take a change from the working tree to a merged pull request.
 Each is deterministic: the agent writes the commit message and pull request body,
 and a script does every `git` and `gh` step.
 
@@ -8,6 +8,7 @@ and a script does every `git` and `gh` step.
 | ----- | ------------ |
 | `open-pr` | Commits the files you name on a new or current branch, pushes, and opens a pull request |
 | `open-fleet-prs` | Runs one command in every local clone of your repos and opens a pull request in each repo it changed |
+| `check-pr` | Reports a pull request's checks and, for each failed one, the failed step and the log around the error |
 | `merge-pr` | Checks a pull request is ready, merges it with the method the repo allows, verifies, and syncs the local clone |
 
 ## Requirements
@@ -26,15 +27,18 @@ In any other repo `open-pr` skips the format checks and `merge-pr` uses the meth
 
 ## Safety
 
-- Every script is dry-run capable and reports exactly one outcome, per repo for `open-fleet-prs`.
+- Every script that changes something is dry-run capable,
+  and each reports exactly one outcome, per repo for `open-fleet-prs`.
 - `open-pr` stages only the named files and never force-pushes, stashes, or bypasses hooks or signing.
 - `open-fleet-prs` works in a temporary worktree, so a clone's checkout and uncommitted work are never touched.
   Its dry run still runs the command, in that throwaway worktree.
+- `check-pr` only reads: it never re-runs a job or changes the pull request.
 - `merge-pr` never passes `--admin`, never retries with another method, and never rewrites a branch.
 
 ## Layout
 
-`open-fleet-prs` imports the `open-pr` script by a path relative to its own file,
+`open-fleet-prs` imports the `open-pr` script, and `check-pr` the `merge-pr` script,
+each by a path relative to its own file,
 so the skills work only when the plugin is installed whole.
 
 ## Installation
