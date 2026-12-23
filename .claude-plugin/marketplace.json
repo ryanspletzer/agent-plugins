@@ -18,7 +18,7 @@
     {
       "name": "pr-flow",
       "source": "./plugins/pr-flow",
-      "description": "Scripted pull request flow: commit named files and open a PR, then merge it once it is ready",
+      "description": "Scripted pull request flow: open a PR from named files or from one command run in every repo, then merge it once it is ready",
       "category": "productivity",
       "tags": [
         "git",

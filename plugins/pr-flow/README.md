@@ -1,12 +1,13 @@
 # pr-flow
 
-Two scripted skills that take a change from the working tree to a merged pull request.
-Both are deterministic: the agent writes the commit message and pull request body,
+Three scripted skills that take a change from the working tree to a merged pull request.
+Each is deterministic: the agent writes the commit message and pull request body,
 and a script does every `git` and `gh` step.
 
 | Skill | What it does |
 | ----- | ------------ |
 | `open-pr` | Commits the files you name on a new or current branch, pushes, and opens a pull request |
+| `open-fleet-prs` | Runs one command in every local clone of your repos and opens a pull request in each repo it changed |
 | `merge-pr` | Checks a pull request is ready, merges it with the method the repo allows, verifies, and syncs the local clone |
 
 ## Requirements
@@ -21,12 +22,20 @@ The scripts apply Ryan Spletzer's conventions in repos owned by `ryanspletzer`:
 Conventional Commit subjects, `<type>/<kebab-slug>` branches, and merge commits only.
 Pass `--owner NAME` to apply them to another owner's repos.
 In any other repo `open-pr` skips the format checks and `merge-pr` uses the method the repo allows.
+`open-fleet-prs` visits only the owner's repos, under `~/git` unless `--git-root PATH` says otherwise.
 
 ## Safety
 
-- Both scripts are dry-run capable and report exactly one outcome.
+- Every script is dry-run capable and reports exactly one outcome, per repo for `open-fleet-prs`.
 - `open-pr` stages only the named files and never force-pushes, stashes, or bypasses hooks or signing.
+- `open-fleet-prs` works in a temporary worktree, so a clone's checkout and uncommitted work are never touched.
+  Its dry run still runs the command, in that throwaway worktree.
 - `merge-pr` never passes `--admin`, never retries with another method, and never rewrites a branch.
+
+## Layout
+
+`open-fleet-prs` imports the `open-pr` script by a path relative to its own file,
+so the skills work only when the plugin is installed whole.
 
 ## Installation
 
