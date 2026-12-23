@@ -15,6 +15,8 @@ Cursor (Grok Build), and the Antigravity CLI.
 - `tests/<name>/` — pytest suites for a plugin's scripts, kept outside the plugin so installs stay lean.
 - `ruff.toml`, `Makefile` — one Python lint config and the verification targets.
 - `.github/workflows/ci.yml` — markdownlint, actionlint, ruff, pytest, and manifest consistency checks.
+- `.github/workflows/close-outside-contributions.yml` — closes outside issues; the repo is closed to contributions.
+  It is a byte-for-byte copy of the `repo-baseline` asset, so change the asset and copy it here.
 
 ## Commands
 
@@ -47,3 +49,11 @@ Cursor (Grok Build), and the Antigravity CLI.
 - `plugins/house-baseline/skills/house-rules/SKILL.md` is the source of truth for the house rules;
   the home repo's `~/.agents/AGENTS.md` only points to it, so change the rules here.
 - `AGENTS.md` is the only agent-instruction file; do not add a `CLAUDE.md`.
+
+## House-rule exceptions
+
+- No `CHANGELOG.md`, release tags, or `release.yml` (2026-12-22):
+  installs track the commit rather than a published version.
+  The Claude manifests carry no `version`, so Claude Code updates on every new commit,
+  and no plugin here is depended on by a version range, the one case that needs tags.
+  Revisit if a plugin gains dependents or a tool starts needing versioned releases.
