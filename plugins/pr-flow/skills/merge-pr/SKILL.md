@@ -1,5 +1,5 @@
 ---
-name: merge
+name: merge-pr
 description: >-
   Merge a GitHub pull request once it is ready: the current branch's PR by
   default, or the PR number, URL, or branch given as an argument. Checks
