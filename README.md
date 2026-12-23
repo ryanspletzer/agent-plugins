@@ -72,21 +72,25 @@ Re-run the command to pick up new commits.
 ## Layout
 
 ```text
-.claude-plugin/marketplace.json   # catalog for Claude, Codex, and Copilot CLI
+.claude-plugin/marketplace.json   # catalog for Claude and Copilot CLI
 .cursor-plugin/marketplace.json   # catalog for Cursor (Grok Build)
+.agents/plugins/marketplace.json  # catalog for Codex
 plugins/<name>/
+├── plugin.json                   # portable Agent Plugins manifest (Codex, Copilot CLI)
 ├── .claude-plugin/plugin.json
 ├── .cursor-plugin/plugin.json
 ├── .antigravity-plugin/plugin.json
+├── assets/icon.png
 └── skills/<skill>/SKILL.md
 tests/<name>/                     # pytest suites for a plugin's scripts
+tests/marketplace/                # checks that the catalogs and manifests agree
 ```
 
 Tests live outside the plugin directories so installs do not carry them.
 
 ## Local development
 
-`make check` runs ruff, the pytest suites, and markdownlint.
+`make check` runs ruff, the pytest suites, markdownlint, and `claude plugin validate`.
 
 Load a plugin from the working tree, without installing:
 

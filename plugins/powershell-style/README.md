@@ -21,7 +21,13 @@ This skill helps Claude write clean, maintainable PowerShell code by providing:
 
 This plugin ships in the
 [`ryanspletzer/agent-plugins`](https://github.com/ryanspletzer/agent-plugins) marketplace.
-See the [marketplace README](../../README.md#install) for the install command for each tool.
+In Claude Code, after adding the `ryanspletzer` marketplace:
+
+```text
+/plugin install powershell-style@ryanspletzer
+```
+
+For claude.ai and the other tools, see the [marketplace README](../../README.md#install).
 
 To use the skill without a plugin system,
 copy or symlink the skill directory into your skills folder:
@@ -34,9 +40,11 @@ ln -s ~/git/agent-plugins/plugins/powershell-style/skills/powershell-style ~/.cl
 
 | File | Description |
 |------|-------------|
-| `.claude-plugin/plugin.json` | Claude Code plugin manifest (also read by Copilot CLI and Codex) |
+| `plugin.json` | Portable Agent Plugins manifest, read by Codex and Copilot CLI |
+| `.claude-plugin/plugin.json` | Claude Code plugin manifest |
 | `.antigravity-plugin/plugin.json` | Antigravity CLI plugin manifest |
 | `.cursor-plugin/plugin.json` | Cursor (Grok Build) plugin manifest |
+| `assets/icon.png` | Plugin icon |
 | `skills/powershell-style/SKILL.md` | Main skill file with quick reference and core guidance |
 | `skills/powershell-style/references/` | Topic guides: naming, functions, error handling, output, documentation, performance, security |
 | `LICENSE` | CC BY-SA 4.0 license |

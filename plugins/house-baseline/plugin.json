@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "house-baseline",
+  "description": "House standards for GitHub repos and code: always-on rules, repo settings, rulesets, standard files, CI, and per-language tooling rules",
+  "author": {
+    "name": "Ryan Spletzer"
+  },
+  "homepage": "https://github.com/ryanspletzer/agent-plugins/tree/main/plugins/house-baseline",
+  "repository": "https://github.com/ryanspletzer/agent-plugins",
+  "license": "Unlicense",
+  "keywords": [
+    "github",
+    "repository",
+    "conventions",
+    "tooling"
+  ]
+}

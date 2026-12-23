@@ -59,45 +59,30 @@ jobs:
       - name: Run test suites
         run: make test
 
-  manifests:
-    name: Check manifests
+  plugins:
+    name: Validate plugins
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Compare the catalogs and check each plugin's manifests
+      # Catalog and manifest consistency is checked by the pytest suite in
+      # tests/marketplace; this runs Claude Code's own validator.
+      - name: Run claude plugin validate
         run: |
-          status=0
-          claude_names="$(jq -r '.plugins[].name' .claude-plugin/marketplace.json | sort)"
-          cursor_names="$(jq -r '.plugins[].name' .cursor-plugin/marketplace.json | sort)"
-          plugin_dirs="$(find plugins -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort)"
-          if [ "$claude_names" != "$cursor_names" ]; then
-            echo "The Claude and Cursor marketplace files list different plugins."
-            status=1
-          fi
-          if [ "$claude_names" != "$plugin_dirs" ]; then
-            echo "The marketplace entries do not match the directories under plugins/."
-            status=1
-          fi
-          for name in $plugin_dirs; do
-            for dir in .claude-plugin .cursor-plugin .antigravity-plugin; do
-              manifest="plugins/$name/$dir/plugin.json"
-              if [ "$(jq -r '.name' "$manifest" 2>/dev/null)" != "$name" ]; then
-                echo "$manifest is missing or its name is not $name."
-                status=1
-              fi
-            done
-          done
-          exit "$status"
+          # .npmrc holds the dependency cool-down; fail if this npm is too
+          # old to read it (min-release-age needs npm 11.10 or later).
+          npm --version
+          test "$(npm config get min-release-age)" = "3"
+          make validate
 
   summary:
     name: CI Summary
     # The only check the protect-main ruleset requires, so jobs can be added
     # or renamed without touching the ruleset.
     runs-on: ubuntu-latest
-    needs: [markdown, workflows, python, manifests]
+    needs: [markdown, workflows, python, plugins]
     if: always()
     steps:
       - name: Check job results

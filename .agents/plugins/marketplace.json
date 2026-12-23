@@ -1,0 +1,56 @@
+{
+  "name": "ryanspletzer",
+  "interface": {
+    "displayName": "Ryan Spletzer's agent plugins"
+  },
+  "plugins": [
+    {
+      "name": "powershell-style",
+      "source": {
+        "source": "local",
+        "path": "./plugins/powershell-style"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "pr-flow",
+      "source": {
+        "source": "local",
+        "path": "./plugins/pr-flow"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "house-baseline",
+      "source": {
+        "source": "local",
+        "path": "./plugins/house-baseline"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "dep-hygiene",
+      "source": {
+        "source": "local",
+        "path": "./plugins/dep-hygiene"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
