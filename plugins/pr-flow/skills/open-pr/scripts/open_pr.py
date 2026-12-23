@@ -47,6 +47,17 @@ MAX_SUBJECT = 72
 UNMERGED_CODES = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 OPERATION_HEADS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
 SIGNING_TIMEOUT_SECONDS = 120
+# The origin of a Claude Code cloud session is a local git proxy, not github.com.
+LOCAL_PROXY_OWNER_RE = re.compile(
+    r"^https?://(?:[^@/\s]+@)?(?:127\.0\.0\.1|localhost)(?::\d+)?/git/([^/\s]+)/"
+)
+REMOTE_REPO_RE = re.compile(r"[:/]([^/:\s]+)/([^/\s]+?)(?:\.git)?/?$")
+# What the proxy of a Claude Code cloud session answers to any GraphQL call.
+GRAPHQL_REFUSED = "GraphQL is not available"
+REST_NOTE = "GitHub's GraphQL API is refused in this session; used the REST API instead"
+
+# Set once gh reports the refusal; the later gh steps then use the REST API.
+_rest_only = False
 EXIT_CODES = {
     "OPENED": 0,
     "UPDATED": 0,
@@ -76,6 +87,37 @@ def run_git(args: list[str], cwd: str | None = None) -> subprocess.CompletedProc
 def run_gh(args: list[str], cwd: str | None = None) -> subprocess.CompletedProcess[str]:
     """Run a ``gh`` command."""
     return run_command(["gh", *args], cwd=cwd)
+
+
+def rest_mode() -> bool:
+    """Return True once a GraphQL refusal has switched this run to REST."""
+    return _rest_only
+
+
+def note_graphql(result: subprocess.CompletedProcess[str]) -> bool:
+    """Switch to REST if this gh call was refused for using GraphQL."""
+    global _rest_only
+    if result.returncode != 0 and GRAPHQL_REFUSED.lower() in result.stderr.lower():
+        _rest_only = True
+    return _rest_only
+
+
+def read_repo(origin: str, root: str | None) -> tuple[dict[str, Any] | None, str]:
+    """Read the origin repo; return (repo, error) in ``gh repo view --json`` shape."""
+    if not rest_mode():
+        fields = "isFork,isArchived,defaultBranchRef,url"
+        view = run_gh(["repo", "view", origin, "--json", fields], root)
+        if view.returncode == 0:
+            return json.loads(view.stdout), ""
+        if not note_graphql(view):
+            return None, f"gh repo view failed: {error_text(view)}"
+    slug = remote_repo(origin)
+    if slug is None:
+        return None, f"cannot derive OWNER/NAME from the origin URL {origin}"
+    api = run_gh(["api", f"repos/{slug}"], root)
+    if api.returncode != 0:
+        return None, f"gh api repos/{slug} failed: {error_text(api)}"
+    return repo_from_rest(json.loads(api.stdout)), ""
 
 
 def error_text(result: subprocess.CompletedProcess[str]) -> str:
@@ -312,6 +354,64 @@ def paths_to_unstage(added: list[str], status: dict[str, str]) -> list[str]:
     return [rel for rel in added if status[rel][0] in " ?"]
 
 
+def remote_repo(url: str) -> str | None:
+    """Return OWNER/NAME from a remote or repo URL: its last two path segments."""
+    match = REMOTE_REPO_RE.search(url.strip())
+    return f"{match.group(1)}/{match.group(2)}" if match else None
+
+
+def repo_from_rest(data: dict[str, Any]) -> dict[str, Any]:
+    """Map a REST repository onto the fields ``gh repo view --json`` gives."""
+    default = data.get("default_branch")
+    return {
+        "isFork": bool(data.get("fork")),
+        "isArchived": bool(data.get("archived")),
+        "url": data["html_url"],
+        "defaultBranchRef": {"name": default} if default else None,
+    }
+
+
+def prs_from_rest(pulls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Map REST pull requests onto the fields ``gh pr list --json`` gives."""
+    return [
+        {
+            "url": pull["html_url"],
+            "isCrossRepository": ((pull.get("head") or {}).get("repo") or {}).get("full_name")
+            != ((pull.get("base") or {}).get("repo") or {}).get("full_name"),
+        }
+        for pull in pulls
+    ]
+
+
+def build_create_argv(
+    repo_url: str,
+    branch: str,
+    subject: str,
+    body_file: str,
+    draft: bool,
+    base: str | None = None,
+    rest: bool = False,
+) -> list[str]:
+    """Return the command that opens the pull request and prints its URL."""
+    if rest:
+        create = ["gh", "api", "--method", "POST", f"repos/{remote_repo(repo_url)}/pulls"]
+        create += ["-f", f"title={subject}", "-f", f"head={branch}", "-f", f"base={base}"]
+        create += ["-F", f"body=@{body_file}"]
+        if draft:
+            create += ["-F", "draft=true"]
+        return [*create, "--jq", ".html_url"]
+    create = ["gh", "pr", "create", "--repo", repo_url, "--head", branch]
+    create += ["--title", subject, "--body-file", body_file]
+    if draft:
+        create.append("--draft")
+    return create
+
+
+def command_label(argv: list[str]) -> str:
+    """Name a command in an error: its first words, without the arguments."""
+    return shlex.join(argv[:5] if argv[:2] == ["gh", "api"] else argv[:3])
+
+
 def build_commands(
     mode: str,
     branch: str,
@@ -322,6 +422,8 @@ def build_commands(
     repo_url: str,
     draft: bool,
     pr_exists: bool,
+    base: str | None = None,
+    rest: bool = False,
 ) -> list[list[str]]:
     """Return the git and gh commands of a run, in order."""
     commands = []
@@ -332,11 +434,7 @@ def build_commands(
     commands.append(["git", "commit", "-F", message_file])
     commands.append(["git", "push", "-u", "origin", branch])
     if not pr_exists:
-        create = ["gh", "pr", "create", "--repo", repo_url, "--head", branch]
-        create += ["--title", subject, "--body-file", body_file]
-        if draft:
-            create.append("--draft")
-        commands.append(create)
+        commands.append(build_create_argv(repo_url, branch, subject, body_file, draft, base, rest))
     return commands
 
 
@@ -371,7 +469,7 @@ def empty_facts() -> dict[str, Any]:
 
 def origin_owner(url: str) -> str | None:
     """Return the GitHub owner named in an origin remote URL, or None."""
-    match = GITHUB_REMOTE_OWNER_RE.match(url.strip())
+    match = GITHUB_REMOTE_OWNER_RE.match(url.strip()) or LOCAL_PROXY_OWNER_RE.match(url.strip())
     return match.group(1) if match else None
 
 
@@ -417,8 +515,9 @@ def gather(args: argparse.Namespace) -> dict[str, Any]:
     owner = origin_owner(origin) or ""
     facts["owned"] = owner.lower() == args.owner.lower()
 
-    repo = gh_read(["repo", "view", origin, "--json", "isFork,defaultBranchRef,url"], root, facts)
+    repo, error = read_repo(origin, root)
     if repo is None:
+        facts["errors"].append(error)
         return facts
     facts["is_fork"] = repo["isFork"]
     facts["repo_url"] = repo["url"]
@@ -460,14 +559,20 @@ def gather_branches(args: argparse.Namespace, root: str, facts: dict[str, Any]) 
     facts["ahead"] = int(ahead or 0)
 
     if mode == "B":
-        prs = gh_read(
-            [
-                *("pr", "list", "--repo", facts["repo_url"], "--head", facts["current"]),
-                *("--state", "open", "--json", "url,isCrossRepository"),
-            ],
-            root,
-            facts,
-        )
+        if rest_mode():
+            slug = remote_repo(facts["repo_url"]) or ""
+            head = f"{slug.split('/')[0]}:{facts['current']}"
+            pulls = gh_read(["api", f"repos/{slug}/pulls?head={head}&state=open"], root, facts)
+            prs = prs_from_rest(pulls or [])
+        else:
+            prs = gh_read(
+                [
+                    *("pr", "list", "--repo", facts["repo_url"], "--head", facts["current"]),
+                    *("--state", "open", "--json", "url,isCrossRepository"),
+                ],
+                root,
+                facts,
+            )
         own = [pr for pr in prs or [] if not pr.get("isCrossRepository")]
         if own:
             facts["pr_url"] = own[0]["url"]
@@ -526,7 +631,7 @@ def perform(plan: dict[str, Any], result: dict[str, Any]) -> None:
         done = (run_git if program == "git" else run_gh)(argv[1:], root)
         if done.returncode != 0:
             result["outcome"] = "FAILED"
-            result["error"] = f"{shlex.join(argv[:3])}: {error_text(done)}"
+            result["error"] = f"{command_label(argv)}: {error_text(done)}"
             if pushed:
                 left = f"committed and pushed to origin/{branch}; no pull request was opened"
             elif committed:
@@ -567,6 +672,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         reasons=evaluate(facts, args.branch, house),
         notes=build_notes(facts, mode, house, args.draft),
     )
+    if rest_mode():
+        result["notes"].insert(0, REST_NOTE)
     if result["reasons"]:
         result["outcome"] = "BLOCKED"
         return result
@@ -583,6 +690,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         facts["repo_url"],
         args.draft,
         pr_exists,
+        facts["default"],
+        rest_mode(),
     )
     result["commands"] = [shlex.join(argv) for argv in commands]
     if not args.apply:

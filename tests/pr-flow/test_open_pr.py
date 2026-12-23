@@ -345,3 +345,95 @@ def test_report_and_options(op):
     result = op.new_result()
     result.update(outcome="BLOCKED", reasons=["one", "two"])
     assert op.format_report(result).splitlines() == ["BLOCKED", "  blocked: one", "  blocked: two"]
+
+
+# --- REST fallback, for sessions that refuse GitHub's GraphQL API ---------
+
+REFUSAL = "HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API"
+PROXY = "http://local_proxy@127.0.0.1:41234/git/ryanspletzer/dotfiles"
+
+
+def test_owner_and_repo_of_a_cloud_session_origin(op):
+    assert op.origin_owner(PROXY) == "ryanspletzer"
+    assert op.origin_owner("https://gitlab.com/ryanspletzer/dotfiles") is None
+    assert op.remote_repo(PROXY) == "ryanspletzer/dotfiles"
+    assert op.remote_repo("git@github.com:ryanspletzer/dotfiles.git") == "ryanspletzer/dotfiles"
+    assert op.remote_repo(URL) == "ryanspletzer/dotfiles"
+
+
+def test_rest_create_command(op):
+    argv = op.build_commands(
+        "A", "feat/thing", [], "feat: add thing", "/m", "/b", URL, True, False, "main", True
+    )[-1]
+    assert argv == [
+        *("gh", "api", "--method", "POST", "repos/ryanspletzer/dotfiles/pulls"),
+        *("-f", "title=feat: add thing", "-f", "head=feat/thing", "-f", "base=main"),
+        *("-F", "body=@/b", "-F", "draft=true", "--jq", ".html_url"),
+    ]
+    assert op.command_label(argv) == "gh api --method POST repos/ryanspletzer/dotfiles/pulls"
+    assert op.command_label(commands(op)[-1]) == "gh pr create"
+
+
+@pytest.fixture
+def cloud(op, monkeypatch):
+    """A gh that refuses GraphQL-backed commands and answers the REST ones."""
+    import json
+
+    calls = []
+    repo = {"fork": False, "archived": False, "html_url": URL, "default_branch": "main"}
+    full = {"full_name": "ryanspletzer/dotfiles"}
+    pull = {"html_url": f"{URL}/pull/9", "head": {"repo": full}, "base": {"repo": full}}
+
+    def fake(args, cwd=None):
+        calls.append(args)
+        if args[0] != "api":
+            return subprocess.CompletedProcess(args, 1, "", REFUSAL)
+        body = [pull] if "/pulls?" in args[1] else repo
+        return subprocess.CompletedProcess(args, 0, json.dumps(body), "")
+
+    monkeypatch.setattr(op, "_rest_only", False)
+    monkeypatch.setattr(op, "run_gh", fake)
+    return calls
+
+
+def test_refused_repo_view_is_read_over_rest(op, cloud):
+    repo, error = op.read_repo(PROXY, None)
+    assert error == ""
+    assert repo == {
+        "isFork": False,
+        "isArchived": False,
+        "url": URL,
+        "defaultBranchRef": {"name": "main"},
+    }
+    assert op.rest_mode()
+    assert [c[:2] for c in cloud] == [["repo", "view"], ["api", "repos/ryanspletzer/dotfiles"]]
+
+
+def test_other_repo_view_errors_stay_errors(op, monkeypatch):
+    monkeypatch.setattr(op, "_rest_only", False)
+    denied = subprocess.CompletedProcess([], 1, "", "HTTP 401: Bad credentials")
+    monkeypatch.setattr(op, "run_gh", lambda args, cwd=None: denied)
+    repo, error = op.read_repo(URL, None)
+    assert repo is None
+    assert error == "gh repo view failed: HTTP 401: Bad credentials"
+    assert not op.rest_mode()
+
+
+def test_existing_pull_request_is_found_over_rest(op, cloud, monkeypatch):
+    monkeypatch.setattr(op, "_rest_only", True)
+
+    def fake_git(args, cwd=None):
+        out = "abc\trefs/heads/main\n" if args[0] == "ls-remote" else "0\n"
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    monkeypatch.setattr(op, "run_git", fake_git)
+    facts = op.empty_facts()
+    facts.update(current="feat/thing", default="main", repo_url=URL)
+    args = op.parse_args(["a", "--message-file", "m", "--pr-body-file", "b"])
+    op.gather_branches(args, "/repo", facts)
+    assert facts["errors"] == []
+    assert facts["pr_url"] == f"{URL}/pull/9"
+    assert cloud[-1] == [
+        "api",
+        "repos/ryanspletzer/dotfiles/pulls?head=ryanspletzer:feat/thing&state=open",
+    ]

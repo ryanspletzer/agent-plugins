@@ -99,6 +99,13 @@ So after fixing whatever made some repos fail,
 the same command picks up only the repos that have no branch yet.
 To redo a repo, delete its branch first; the script never does.
 
+## Sessions without GraphQL
+
+A Claude Code cloud session refuses GitHub's GraphQL API, which `gh repo view`, `gh pr list`, and `gh pr create` use.
+The script notices the refusal and does those steps over the REST API through `gh api`.
+Such a session holds one clone, not the fleet under `~/git`,
+so the skill is still meant for the user's own machine.
+
 ## Guarantees
 
 The script never passes `--no-verify` or `--no-gpg-sign`, never force-pushes,

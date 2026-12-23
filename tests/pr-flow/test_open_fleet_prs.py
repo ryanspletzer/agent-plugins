@@ -316,3 +316,30 @@ def test_report_lists_each_repo_and_the_counts(fleet):
     assert "  error: one\n    two" in report
     assert report.splitlines()[-1] == "1 FAILED, 1 OPENED, 1 SKIPPED"
     assert fleet.format_report({"blocked": ["nope"]}) == "BLOCKED\n  blocked: nope"
+
+
+def test_apply_opens_over_rest_when_graphql_is_refused(fleet, world, monkeypatch):
+    calls = []
+
+    def cloud_gh(args, cwd=None):
+        calls.append(args)
+        if args[0] != "api":
+            refusal = "HTTP 403: GitHub GraphQL is not available from Claude Code sessions"
+            return subprocess.CompletedProcess(args, 1, "", refusal)
+        if "POST" in args:
+            return subprocess.CompletedProcess(args, 0, f"{URL}/pull/7\n", "")
+        repo = {"fork": False, "archived": False, "html_url": URL, "default_branch": "main"}
+        return subprocess.CompletedProcess(args, 0, json.dumps(repo), "")
+
+    monkeypatch.setattr(fleet.open_pr, "_rest_only", False)
+    monkeypatch.setattr(fleet.open_pr, "run_gh", cloud_gh)
+    result = fleet.run(world["argv"](*WRITE_MARKER, apply=True))
+    [repo] = result["repos"]
+    assert repo["outcome"] == "OPENED", repo
+    assert repo["pr_url"] == f"{URL}/pull/7"
+    create = calls[-1]
+    slug = URL.removeprefix("https://github.com/")
+    assert create[:4] == ["api", "--method", "POST", f"repos/{slug}/pulls"]
+    assert f"head={BRANCH}" in create
+    assert "base=main" in create
+    assert_clone_untouched(world)
