@@ -294,3 +294,247 @@ def test_overall_exit_code(mp):
     assert mp.overall_exit_code(["MERGED", "QUEUED"]) == 0
     assert mp.overall_exit_code(["MERGED", "BLOCKED", "NOT_ATTEMPTED"]) == 2
     assert mp.overall_exit_code(["MERGED", "FAILED", "NOT_ATTEMPTED"]) == 1
+
+
+# --- REST fallback, for sessions that refuse GitHub's GraphQL API ---------
+
+REFUSAL = "HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API"
+SHA = "a" * 40
+
+
+def rest_pull(**overrides):
+    repo = {"full_name": "ryanspletzer/dotfiles", "owner": {"login": "ryanspletzer"}}
+    pull = {
+        "number": 7,
+        "title": "feat: thing",
+        "html_url": URL,
+        "state": "open",
+        "draft": False,
+        "merged": False,
+        "mergeable": True,
+        "mergeable_state": "clean",
+        "merged_at": None,
+        "merge_commit_sha": None,
+        "auto_merge": None,
+        "base": {"ref": "main", "repo": repo},
+        "head": {"ref": "feat/thing", "sha": SHA, "repo": repo},
+    }
+    pull.update(overrides)
+    return pull
+
+
+def test_graphql_refusal_is_recognised(mp):
+    assert mp.graphql_refused(REFUSAL)
+    assert not mp.graphql_refused("HTTP 403: Resource not accessible by integration")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/ryanspletzer/dotfiles.git",
+        "git@github.com:ryanspletzer/dotfiles.git",
+        "http://local_proxy@127.0.0.1:41234/git/ryanspletzer/dotfiles\n",
+    ],
+)
+def test_repo_from_remote_url(mp, url):
+    assert mp.repo_from_remote_url(url) == "ryanspletzer/dotfiles"
+
+
+def test_pr_from_rest_matches_the_gh_view_shape(mp):
+    pr = mp.pr_from_rest(rest_pull())
+    assert {k: pr[k] for k in make_pr()} == make_pr()
+    assert pr["headRefOid"] == SHA
+    assert mp.readiness_reasons(pr, [], False) == []
+
+
+@pytest.mark.parametrize(
+    ("overrides", "fragment"),
+    [
+        ({"draft": True, "mergeable_state": "draft"}, "draft"),
+        ({"mergeable": False, "mergeable_state": "dirty"}, "conflicts"),
+        ({"mergeable": None, "mergeable_state": "unknown"}, "UNKNOWN"),
+        ({"mergeable_state": "behind"}, "behind its base"),
+        ({"state": "closed", "mergeable": None}, "CLOSED"),
+        ({"state": "closed", "merged": True, "mergeable": None}, "MERGED"),
+    ],
+)
+def test_rest_pull_conditions_block(mp, overrides, fragment):
+    reasons = mp.readiness_reasons(mp.pr_from_rest(rest_pull(**overrides)), [], False)
+    assert len(reasons) == 1
+    assert fragment in reasons[0]
+
+
+def test_pr_from_rest_fork_with_deleted_head_repo(mp):
+    pr = mp.pr_from_rest(rest_pull(head={"ref": "x", "sha": SHA, "repo": None}))
+    assert pr["isCrossRepository"] is True
+    assert mp.should_delete_branch(pr, "ryanspletzer", False) is False
+
+
+def test_checks_from_rest_buckets(mp):
+    runs = [
+        {"name": "lint", "status": "completed", "conclusion": "success", "html_url": "u"},
+        {"name": "test", "status": "completed", "conclusion": "failure"},
+        {"name": "old", "status": "completed", "conclusion": "cancelled"},
+        {"name": "opt", "status": "completed", "conclusion": "skipped"},
+        {"name": "slow", "status": "in_progress", "conclusion": None},
+    ]
+    statuses = [{"context": "ext", "state": "pending"}, {"context": "ext2", "state": "error"}]
+    checks = mp.checks_from_rest(runs, statuses)
+    assert [(c["name"], c["bucket"]) for c in checks] == [
+        ("lint", "pass"),
+        ("test", "fail"),
+        ("old", "cancel"),
+        ("opt", "skipping"),
+        ("slow", "pending"),
+        ("ext", "pending"),
+        ("ext2", "fail"),
+    ]
+    assert checks[0]["link"] == "u"
+
+
+def test_parse_json_stream(mp):
+    assert mp.parse_json_stream('{"a": 1}\n{"a": 2}\n') == [{"a": 1}, {"a": 2}]
+    assert mp.parse_json_stream("") == []
+
+
+def test_pick_branch_pr_prefers_open(mp):
+    pulls = [{"number": 9, "state": "closed"}, {"number": 8, "state": "open"}]
+    assert mp.pick_branch_pr(pulls) == 8
+    assert mp.pick_branch_pr(pulls[:1]) == 9
+    assert mp.pick_branch_pr([]) is None
+
+
+def test_rest_merge_argv_pins_the_head_and_never_bypasses(mp):
+    argv = mp.build_rest_merge_argv("o/n", 7, "merge", SHA)
+    assert argv[:5] == ["gh", "api", "--method", "PUT", "repos/o/n/pulls/7/merge"]
+    assert "merge_method=merge" in argv
+    assert f"sha={SHA}" in argv
+
+
+def test_merge_state_from_rest(mp):
+    merged = mp.merge_state_from_rest(
+        rest_pull(state="closed", merged=True, merge_commit_sha="b" * 40)
+    )
+    assert mp.classify_verification(merged, False, 0, "")[:2] == ("MERGED", "b" * 7)
+    still_open = mp.merge_state_from_rest(rest_pull())
+    assert mp.classify_verification(still_open, False, 1, "not mergeable")[0] == "FAILED"
+
+
+class Proc:
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+@pytest.fixture
+def cloud(mp, monkeypatch):
+    """A session whose gh refuses GraphQL and answers REST from a small table."""
+    import json
+
+    state = {"pull": rest_pull(), "calls": [], "runs": [], "merge": Proc()}
+
+    def fake_gh(args):
+        state["calls"].append(args)
+        if args[0] != "api":
+            return Proc(1, stderr=REFUSAL)
+        path = next(a for a in args[1:] if a.startswith("repos/"))
+        if "PUT" in args:
+            if state["merge"].returncode == 0:
+                state["pull"].update(state="closed", merged=True, merge_commit_sha="b" * 40)
+            return state["merge"]
+        if "DELETE" in args:
+            return Proc()
+        if path.endswith("/pulls/7"):
+            return Proc(stdout=json.dumps(state["pull"]))
+        if "/pulls?head=" in path:
+            return Proc(stdout=json.dumps([{"number": 7, "state": "open"}]))
+        if "/check-runs" in path:
+            return Proc(stdout="\n".join(json.dumps(r) for r in state["runs"]))
+        if path.endswith("/status?per_page=100"):
+            return Proc(stdout=json.dumps({"statuses": []}))
+        if path == "repos/ryanspletzer/dotfiles":
+            settings = {"default_branch": "main", "allow_merge_commit": True}
+            return Proc(stdout=json.dumps(settings))
+        raise AssertionError(f"unexpected gh call: {args}")
+
+    def fake_git(args):
+        if args[:2] == ["remote", "get-url"]:
+            return Proc(stdout="http://local_proxy@127.0.0.1:41234/git/ryanspletzer/dotfiles\n")
+        if args[0] == "symbolic-ref":
+            return Proc(stdout="feat/thing\n")
+        raise AssertionError(f"unexpected git call: {args}")
+
+    monkeypatch.setattr(mp, "_rest_only", False)
+    monkeypatch.setattr(mp, "run_gh", fake_gh)
+    monkeypatch.setattr(mp, "run_git", fake_git)
+    monkeypatch.setattr(mp.time, "sleep", lambda _: None)
+    return state
+
+
+def _run(mp, *argv):
+    args = mp.parse_args(["--no-sync", *argv])
+    return mp.run_all(args)[0]
+
+
+def test_refused_graphql_merges_the_current_branch_pr_over_rest(mp, cloud):
+    result = _run(mp)
+    assert result["outcome"] == "MERGED"
+    assert result["method"] == "merge"
+    assert result["merge_commit"] == "b" * 7
+    assert result["notes"][0] == mp.REST_NOTE
+    assert "deleted branch feat/thing on GitHub" in result["notes"]
+    puts = [c for c in cloud["calls"] if "PUT" in c]
+    assert len(puts) == 1
+    assert f"sha={SHA}" in puts[0]
+    # Only the first GraphQL-backed call is tried; the rest go straight to REST.
+    assert len([c for c in cloud["calls"] if c[0] != "api"]) == 1
+
+
+def test_rest_path_takes_a_number_and_a_url(mp, cloud):
+    assert _run(mp, "--dry-run", "7")["outcome"] == "WOULD_MERGE"
+    result = _run(mp, "--dry-run", URL)
+    assert result["outcome"] == "WOULD_MERGE"
+    assert "repos/ryanspletzer/dotfiles/pulls/7/merge" in result["command"]
+    assert not [c for c in cloud["calls"] if "PUT" in c or "DELETE" in c]
+
+
+def test_rest_path_blocks_a_draft_without_merging(mp, cloud):
+    cloud["pull"].update(draft=True, mergeable_state="draft")
+    result = _run(mp, "7")
+    assert result["outcome"] == "BLOCKED"
+    assert result["blockers"] == ["pull request is a draft"]
+    assert not [c for c in cloud["calls"] if "PUT" in c]
+
+
+def test_rest_path_blocks_failed_and_pending_checks(mp, cloud):
+    cloud["runs"] = [
+        {"name": "lint", "status": "completed", "conclusion": "failure"},
+        {"name": "slow", "status": "queued", "conclusion": None},
+    ]
+    result = _run(mp, "--no-wait", "7")
+    assert result["outcome"] == "BLOCKED"
+    assert any("failed checks: lint" in b for b in result["blockers"])
+    assert any("pending: slow" in b for b in result["blockers"])
+
+
+def test_rest_path_cannot_queue_auto_merge(mp, cloud):
+    result = _run(mp, "--auto", "7")
+    assert result["outcome"] == "BLOCKED"
+    assert any("GraphQL" in b for b in result["blockers"])
+    assert not [c for c in cloud["calls"] if "PUT" in c]
+
+
+def test_rest_merge_refused_by_github_is_failed_verbatim(mp, cloud):
+    cloud["merge"] = Proc(1, stderr="gh: Pull Request is not mergeable (HTTP 405)")
+    result = _run(mp, "7")
+    assert result["outcome"] == "FAILED"
+    assert result["error"] == "gh: Pull Request is not mergeable (HTTP 405)"
+    assert not [c for c in cloud["calls"] if "DELETE" in c]
+
+
+def test_other_gh_errors_do_not_switch_to_rest(mp, monkeypatch):
+    monkeypatch.setattr(mp, "_rest_only", False)
+    monkeypatch.setattr(mp, "run_gh", lambda args: Proc(1, stderr="HTTP 401: Bad credentials"))
+    pr, err = mp.read_pr("7")
+    assert pr is None
+    assert err == "HTTP 401: Bad credentials"
+    assert mp.rest_mode() is False

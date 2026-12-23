@@ -10,10 +10,12 @@ picks the merge method the repository's rules call for, merges (or queues
 auto-merge with ``--auto``) via the ``gh`` CLI, verifies the result by
 re-reading the PR from GitHub, and syncs the local clone when it is one.
 All decisions live in pure functions; ``gh`` and ``git`` calls live in thin
-wrappers. Exactly one outcome is reported: MERGED, QUEUED, WOULD_MERGE,
-WOULD_QUEUE, BLOCKED, or FAILED. Several targets are handled strictly in
-order; a real run stops at the first BLOCKED or FAILED one and reports the
-rest as NOT_ATTEMPTED.
+wrappers. Where GitHub's GraphQL API is refused (Claude Code cloud sessions),
+the same steps run over the REST API through ``gh api``; queuing auto-merge
+has no REST equivalent and is reported BLOCKED there. Exactly one outcome
+is reported: MERGED, QUEUED, WOULD_MERGE, WOULD_QUEUE, BLOCKED, or FAILED.
+Several targets are handled strictly in order; a real run stops at the
+first BLOCKED or FAILED one and reports the rest as NOT_ATTEMPTED.
 """
 
 from __future__ import annotations
@@ -51,6 +53,18 @@ EXIT_CODES = {
 STOPPING_OUTCOMES = {"BLOCKED", "FAILED"}
 UNKNOWN_RETRIES = 3
 UNKNOWN_DELAY_SECONDS = 3
+# What the proxy of a Claude Code cloud session answers to any GraphQL call.
+GRAPHQL_REFUSED = "GraphQL is not available"
+REST_NOTE = "GitHub's GraphQL API is refused in this session; used the REST API instead"
+REST_POLL_SECONDS = 10
+REST_PASS = {"success"}
+REST_SKIP = {"neutral", "skipped"}
+REST_FAIL = {"failure", "error", "timed_out", "action_required", "startup_failure"}
+REST_CANCEL = {"cancelled"}
+PULL_URL_RE = re.compile(r"^https?://[^/]+/([^/]+)/([^/]+)/pull/(\d+)")
+
+# Set once gh reports the refusal; every later read and the merge then use REST.
+_rest_only = False
 
 
 class GhError(Exception):
@@ -78,6 +92,94 @@ def gh_json(args: list[str]) -> Any:
     return json.loads(result.stdout)
 
 
+def rest_mode() -> bool:
+    """Return True once a GraphQL refusal has switched this run to REST."""
+    return _rest_only
+
+
+def note_graphql(result: subprocess.CompletedProcess[str]) -> bool:
+    """Switch to REST if this gh call was refused for using GraphQL."""
+    global _rest_only
+    if result.returncode != 0 and graphql_refused(result.stderr):
+        _rest_only = True
+    return _rest_only
+
+
+def origin_repo() -> str:
+    """Return OWNER/NAME of the clone's origin remote."""
+    result = run_git(["remote", "get-url", "origin"])
+    repo = repo_from_remote_url(result.stdout) if result.returncode == 0 else None
+    if repo is None:
+        raise GhError("cannot tell the repository: no usable origin remote here; pass a PR URL")
+    return repo
+
+
+def rest_locate(target: str) -> tuple[str, int]:
+    """Resolve a PR URL, number, or branch (default: current) to (repo, number)."""
+    match = PULL_URL_RE.match(target.strip())
+    if match:
+        return f"{match.group(1)}/{match.group(2)}", int(match.group(3))
+    repo = origin_repo()
+    if target.strip().isdigit():
+        return repo, int(target)
+    branch = target.strip() or current_branch()
+    if not branch:
+        raise GhError("not on a branch and no PR given")
+    owner = repo.split("/")[0]
+    pulls = gh_json(["api", f"repos/{repo}/pulls?head={owner}:{branch}&state=all&per_page=100"])
+    number = pick_branch_pr(pulls)
+    if number is None:
+        raise GhError(f'no pull requests found for branch "{branch}"')
+    return repo, number
+
+
+def rest_pull(target: str) -> dict[str, Any]:
+    """Read a pull request's REST object."""
+    repo, number = rest_locate(target)
+    return gh_json(["api", f"repos/{repo}/pulls/{number}"])
+
+
+def rest_read_checks(url: str) -> list[dict[str, Any]]:
+    """Read a PR's checks over REST: check runs plus commit statuses."""
+    repo, _ = rest_locate(url)
+    sha = rest_pull(url)["head"]["sha"]
+    runs = run_gh(
+        [
+            "api",
+            "--paginate",
+            f"repos/{repo}/commits/{sha}/check-runs?per_page=100",
+            *("--jq", ".check_runs[]"),
+        ]
+    )
+    if runs.returncode != 0:
+        raise GhError(runs.stderr.strip() or "reading check runs failed")
+    status = gh_json(["api", f"repos/{repo}/commits/{sha}/status?per_page=100"])
+    return checks_from_rest(parse_json_stream(runs.stdout), status.get("statuses") or [])
+
+
+def rest_watch_checks(url: str, timeout: int) -> int | None:
+    """Poll checks until none is pending or one failed; None on timeout."""
+    started = time.monotonic()
+    while True:
+        checks = rest_read_checks(url)
+        if failed_check_names(checks) or not pending_check_names(checks):
+            return round(time.monotonic() - started)
+        if time.monotonic() - started + REST_POLL_SECONDS > timeout:
+            return None
+        time.sleep(REST_POLL_SECONDS)
+
+
+def rest_delete_branch(repo: str, branch: str) -> str | None:
+    """Delete the merged head branch on GitHub; return a note, or None if gone."""
+    result = run_gh(["api", "--method", "DELETE", f"repos/{repo}/git/refs/heads/{branch}"])
+    if result.returncode == 0:
+        return f"deleted branch {branch} on GitHub"
+    if "Reference does not exist" in result.stderr + result.stdout:
+        return None
+    detail = result.stderr.strip() or "gh api failed"
+    return f"branch {branch} was not deleted on GitHub: {detail}"
+
+
 def current_branch() -> str | None:
     """Return the current git branch, or None when not on one."""
     result = run_git(["symbolic-ref", "--short", "HEAD"])
@@ -86,19 +188,30 @@ def current_branch() -> str | None:
 
 def default_branch() -> str:
     """Return the default branch of the repo in the current directory."""
-    data = gh_json(["repo", "view", "--json", "defaultBranchRef"])
-    return data["defaultBranchRef"]["name"]
+    if not rest_mode():
+        result = run_gh(["repo", "view", "--json", "defaultBranchRef"])
+        if result.returncode == 0:
+            return json.loads(result.stdout)["defaultBranchRef"]["name"]
+        if not note_graphql(result):
+            raise GhError(result.stderr.strip() or "gh repo view failed")
+    return gh_json(["api", f"repos/{origin_repo()}"])["default_branch"]
 
 
 def read_pr(target: str) -> tuple[dict[str, Any] | None, str]:
     """Read a PR; return (pr, stderr). pr is None when gh failed."""
-    args = ["pr", "view"]
-    if target:
-        args.append(target)
-    result = run_gh([*args, "--json", PR_FIELDS])
-    if result.returncode != 0:
-        return None, result.stderr.strip()
-    return json.loads(result.stdout), ""
+    if not rest_mode():
+        args = ["pr", "view"]
+        if target:
+            args.append(target)
+        result = run_gh([*args, "--json", PR_FIELDS])
+        if result.returncode == 0:
+            return json.loads(result.stdout), ""
+        if not note_graphql(result):
+            return None, result.stderr.strip()
+    try:
+        return pr_from_rest(rest_pull(target)), ""
+    except GhError as exc:
+        return None, str(exc)
 
 
 def read_pr_settled(url: str) -> dict[str, Any]:
@@ -118,16 +231,24 @@ def read_pr_settled(url: str) -> dict[str, Any]:
 
 def read_checks(url: str) -> list[dict[str, Any]]:
     """Read a PR's checks. gh exits 8 when pending and 1 when none exist."""
-    result = run_gh(["pr", "checks", url, "--json", "name,bucket"])
-    try:
-        parsed = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        parsed = None
-    if isinstance(parsed, list):
-        return parsed
-    if "no checks reported" in result.stderr:
-        return []
-    raise GhError(result.stderr.strip() or "gh pr checks failed")
+    return read_checks_fields(url, "name,bucket")
+
+
+def read_checks_fields(url: str, fields: str) -> list[dict[str, Any]]:
+    """Read the named ``gh pr checks`` fields, or their REST equivalents."""
+    if not rest_mode():
+        result = run_gh(["pr", "checks", url, "--json", fields])
+        try:
+            parsed = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, list):
+            return parsed
+        if "no checks reported" in result.stderr:
+            return []
+        if not note_graphql(result):
+            raise GhError(result.stderr.strip() or "gh pr checks failed")
+    return rest_read_checks(url)
 
 
 def watch_checks(url: str, timeout: int) -> int | None:
@@ -136,6 +257,8 @@ def watch_checks(url: str, timeout: int) -> int | None:
     gh redraws its status table every few seconds, so its output is discarded:
     the caller re-reads the checks afterwards and reports one line instead.
     """
+    if rest_mode():
+        return rest_watch_checks(url, timeout)
     started = time.monotonic()
     try:
         subprocess.run(
@@ -155,13 +278,20 @@ def read_repo_settings(repo: str) -> dict[str, Any]:
 
 
 def run_merge(argv: list[str]) -> subprocess.CompletedProcess[str]:
-    """Run the prepared ``gh pr merge`` command."""
+    """Run the prepared merge command (``gh pr merge``, or the REST call)."""
     return run_gh(argv)
 
 
 def read_merge_state(url: str) -> dict[str, Any]:
     """Re-read the post-merge state of a PR."""
-    return gh_json(["pr", "view", url, "--json", "state,mergedAt,mergeCommit,autoMergeRequest"])
+    if not rest_mode():
+        fields = "state,mergedAt,mergeCommit,autoMergeRequest"
+        result = run_gh(["pr", "view", url, "--json", fields])
+        if result.returncode == 0:
+            return json.loads(result.stdout)
+        if not note_graphql(result):
+            raise GhError(result.stderr.strip() or "gh pr view failed")
+    return merge_state_from_rest(rest_pull(url))
 
 
 # --- Pure decisions -------------------------------------------------------
@@ -171,6 +301,126 @@ def parse_repo_from_url(url: str) -> str | None:
     """Return OWNER/NAME from a GitHub pull request URL."""
     match = re.match(r"^https?://[^/]+/([^/]+)/([^/]+)/pull/\d+", url.strip())
     return f"{match.group(1)}/{match.group(2)}" if match else None
+
+
+def graphql_refused(stderr: str) -> bool:
+    """Return True when gh's error says the session refuses GraphQL."""
+    return GRAPHQL_REFUSED.lower() in stderr.lower()
+
+
+def repo_from_remote_url(url: str) -> str | None:
+    """Return OWNER/NAME from a remote URL: its last two path segments.
+
+    Not tied to github.com, because a cloud session's remote is a local proxy.
+    """
+    match = re.search(r"[:/]([^/:\s]+)/([^/\s]+?)(?:\.git)?/?$", url.strip())
+    return f"{match.group(1)}/{match.group(2)}" if match else None
+
+
+def pick_branch_pr(pulls: list[dict[str, Any]]) -> int | None:
+    """Pick a branch's PR from a REST listing: an open one, else the newest."""
+    for pull in pulls:
+        if pull.get("state") == "open":
+            return pull["number"]
+    return pulls[0]["number"] if pulls else None
+
+
+def pr_from_rest(data: dict[str, Any]) -> dict[str, Any]:
+    """Map a REST pull request onto the fields ``gh pr view --json`` gives.
+
+    REST has no review decision; a review requirement that is not met shows up
+    only when GitHub refuses the merge.
+    """
+    head, base = data.get("head") or {}, data.get("base") or {}
+    head_repo, base_repo = head.get("repo") or {}, base.get("repo") or {}
+    mergeable = {True: "MERGEABLE", False: "CONFLICTING"}.get(data.get("mergeable"), "UNKNOWN")
+    return {
+        "number": data["number"],
+        "title": data["title"],
+        "url": data["html_url"],
+        "state": "MERGED" if data.get("merged") else str(data.get("state", "")).upper(),
+        "isDraft": bool(data.get("draft")),
+        "mergeable": mergeable,
+        "mergeStateStatus": str(data.get("mergeable_state") or "unknown").upper(),
+        "reviewDecision": None,
+        "baseRefName": base.get("ref"),
+        "headRefName": head.get("ref"),
+        "headRefOid": head.get("sha"),
+        "headRepository": {"nameWithOwner": head_repo.get("full_name")},
+        "headRepositoryOwner": {"login": (head_repo.get("owner") or {}).get("login", "")},
+        "isCrossRepository": head_repo.get("full_name") != base_repo.get("full_name"),
+    }
+
+
+def merge_state_from_rest(data: dict[str, Any]) -> dict[str, Any]:
+    """Map a REST pull request onto the post-merge fields of ``gh pr view``."""
+    merged = bool(data.get("merged"))
+    return {
+        "state": "MERGED" if merged else str(data.get("state", "")).upper(),
+        "mergedAt": data.get("merged_at"),
+        "mergeCommit": {"oid": data.get("merge_commit_sha")} if merged else None,
+        "autoMergeRequest": data.get("auto_merge"),
+    }
+
+
+def rest_bucket(state: str | None) -> str:
+    """Map a check-run conclusion or commit-status state onto gh's buckets."""
+    if state in REST_PASS:
+        return "pass"
+    if state in REST_SKIP:
+        return "skipping"
+    if state in REST_FAIL:
+        return "fail"
+    return "cancel" if state in REST_CANCEL else "pending"
+
+
+def checks_from_rest(
+    runs: list[dict[str, Any]], statuses: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Map REST check runs and commit statuses onto ``gh pr checks`` records."""
+    checks = []
+    for run in runs:
+        done = run.get("status") == "completed"
+        checks.append(
+            {
+                "name": run["name"],
+                "bucket": rest_bucket(run.get("conclusion")) if done else "pending",
+                "link": run.get("html_url") or "",
+                "workflow": "",
+            }
+        )
+    for status in statuses:
+        checks.append(
+            {
+                "name": status["context"],
+                "bucket": rest_bucket(status.get("state")),
+                "link": status.get("target_url") or "",
+                "workflow": "",
+            }
+        )
+    return checks
+
+
+def parse_json_stream(text: str) -> list[Any]:
+    """Parse the concatenated JSON values ``gh api --paginate --jq`` prints."""
+    decoder = json.JSONDecoder()
+    values, index = [], 0
+    while True:
+        while index < len(text) and text[index].isspace():
+            index += 1
+        if index >= len(text):
+            return values
+        value, index = decoder.raw_decode(text, index)
+        values.append(value)
+
+
+def build_rest_merge_argv(repo: str, number: int, method: str, sha: str | None) -> list[str]:
+    """Build the REST merge call; ``sha`` makes GitHub refuse a moved head."""
+    argv = ["gh", "api", "--method", "PUT", f"repos/{repo}/pulls/{number}/merge"]
+    argv += ["-f", f"merge_method={method}"]
+    if sha:
+        argv += ["-f", f"sha={sha}"]
+    return argv
 
 
 def failed_check_names(checks: list[dict[str, Any]]) -> list[str]:
@@ -451,6 +701,11 @@ def prepare(args: argparse.Namespace, result: dict[str, Any]) -> dict[str, Any] 
     settings = read_repo_settings(repo)
 
     reasons = readiness_reasons(pr, checks, args.auto)
+    if args.auto and rest_mode():
+        reasons.append(
+            "auto-merge cannot be queued in this session: "
+            "it needs GitHub's GraphQL API, which is refused here"
+        )
     if args.auto and not settings.get("allow_auto_merge", False):
         reasons.append("repo does not allow auto-merge; not changing the setting")
     method, method_reason = choose_method(
@@ -494,7 +749,11 @@ def execute(
 ) -> None:
     """Merge (or dry-run), verify, and sync the local clone."""
     delete = should_delete_branch(pr, args.owner, args.keep_branch)
-    argv = build_merge_argv(pr["url"], method, args.auto, delete)
+    rest = rest_mode()
+    if rest:
+        argv = build_rest_merge_argv(result["repo"], pr["number"], method, pr.get("headRefOid"))
+    else:
+        argv = build_merge_argv(pr["url"], method, args.auto, delete)
     result["command"] = shlex.join(argv)
     if args.dry_run:
         result["outcome"] = "WOULD_QUEUE" if args.auto else "WOULD_MERGE"
@@ -515,6 +774,11 @@ def execute(
     result["notes"].extend(notes)
     if outcome == "QUEUED":
         result["notes"].append("local branch left in place until GitHub merges")
+    if outcome == "MERGED" and rest and delete:
+        head_repo = (pr.get("headRepository") or {}).get("nameWithOwner") or result["repo"]
+        note = rest_delete_branch(head_repo, pr["headRefName"])
+        if note:
+            result["notes"].append(note)
     if outcome == "MERGED" and not args.no_sync:
         result["local"] = sync_local(result["repo"], result["base"], result["head"])
 
@@ -528,6 +792,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             execute(args, result, prepared["pr"], prepared["method"])
     except GhError as exc:
         failed(result, str(exc))
+    if rest_mode():
+        result["notes"].insert(0, REST_NOTE)
     return result
 
 

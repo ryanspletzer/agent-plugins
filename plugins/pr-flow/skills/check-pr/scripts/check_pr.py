@@ -115,16 +115,7 @@ def summarize(checks: list[dict[str, Any]]) -> dict[str, list[str]]:
 
 def read_checks(url: str) -> list[dict[str, Any]]:
     """Read a PR's checks. gh exits 8 when pending and 1 when none exist."""
-    result = merge_pr.run_gh(["pr", "checks", url, "--json", CHECK_FIELDS])
-    try:
-        parsed = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        parsed = None
-    if isinstance(parsed, list):
-        return parsed
-    if "no checks reported" in result.stderr:
-        return []
-    raise merge_pr.GhError(result.stderr.strip() or "gh pr checks failed")
+    return merge_pr.read_checks_fields(url, CHECK_FIELDS)
 
 
 def read_failure(check: dict[str, Any], repo: str, tail_lines: int) -> dict[str, Any]:

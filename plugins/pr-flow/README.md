@@ -17,6 +17,10 @@ and a script does every `git` and `gh` step.
 - An authenticated [`gh`](https://cli.github.com/) CLI with permission to push and merge.
 - `git`, with commit signing already working if the repo requires it.
 
+In a Claude Code cloud session, which refuses GitHub's GraphQL API,
+every skill falls back to the REST API through `gh api`;
+`merge-pr --auto` is not available there.
+
 ## House rules
 
 The scripts apply Ryan Spletzer's conventions in repos owned by `ryanspletzer`:

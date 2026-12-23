@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -109,12 +108,11 @@ def build_commands(
     body_file: str,
     repo_url: str,
     draft: bool,
+    base: str | None = None,
+    rest: bool = False,
 ) -> list[list[str]]:
     """Return the git and gh commands that publish a changed worktree, in order."""
-    create = ["gh", "pr", "create", "--repo", repo_url, "--head", branch]
-    create += ["--title", subject, "--body-file", body_file]
-    if draft:
-        create.append("--draft")
+    create = open_pr.build_create_argv(repo_url, branch, subject, body_file, draft, base, rest)
     return [
         ["git", "switch", "-c", branch],
         ["git", "commit", "-F", message_file],
@@ -186,12 +184,10 @@ def gather_repo(root: str, owner: str, branch: str) -> dict[str, Any]:
     if (facts["origin_owner"] or "").lower() != owner.lower():
         return facts
 
-    fields = "isFork,isArchived,defaultBranchRef,url"
-    view = open_pr.run_gh(["repo", "view", origin, "--json", fields], root)
-    if view.returncode != 0:
-        facts["error"] = f"gh repo view failed: {open_pr.error_text(view)}"
+    repo, error = open_pr.read_repo(origin, root)
+    if repo is None:
+        facts["error"] = error
         return facts
-    repo = json.loads(view.stdout)
     facts.update(is_fork=repo["isFork"], is_archived=repo["isArchived"], repo_url=repo["url"])
     facts["default"] = (repo.get("defaultBranchRef") or {}).get("name")
     if facts["is_fork"] or facts["is_archived"]:
@@ -285,6 +281,8 @@ def work(worktree: str, facts: dict[str, Any], ctx: dict[str, Any], record: dict
         ctx["body_file"],
         facts["repo_url"],
         ctx["draft"],
+        facts["default"],
+        open_pr.rest_mode(),
     )
     switched = committed = pushed = False
     for argv in commands:
@@ -297,7 +295,7 @@ def work(worktree: str, facts: dict[str, Any], ctx: dict[str, Any], record: dict
                 left = f"the commit is on local branch {branch} and was not pushed"
             else:
                 left = "nothing was left behind"
-            fail(record, f"{shlex.join(argv[:3])}: {open_pr.error_text(done)}", left)
+            fail(record, f"{open_pr.command_label(argv)}: {open_pr.error_text(done)}", left)
             return switched and not committed
         if argv[1] == "switch":
             switched = True

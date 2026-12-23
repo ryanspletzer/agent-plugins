@@ -66,4 +66,7 @@ and the log lines leading up to the last of them (`--tail LINES`, default 30).
 ## Guarantees
 
 The script runs only `gh pr view`, `gh pr checks`, `gh repo view`, and `gh run view`, plus `git symbolic-ref`.
+Where a session refuses GitHub's GraphQL API, as a Claude Code cloud session does,
+it reads the same things with `gh api` `GET` calls and `git remote get-url`;
+checks then carry no workflow name.
 It never re-runs a job, pushes, comments, or changes the pull request.

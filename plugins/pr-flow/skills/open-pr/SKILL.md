@@ -73,6 +73,12 @@ elsewhere follow that project's conventions.
 
 Exit codes: `0` for success or a dry run, `2` for `BLOCKED`, `1` for `FAILED`.
 
+## Sessions without GraphQL
+
+A Claude Code cloud session refuses GitHub's GraphQL API, which `gh repo view`, `gh pr list`, and `gh pr create` use.
+The script notices the refusal and does those steps over the REST API through `gh api`.
+It says so in a `note:` line, and the commands it reports show the `gh api` call instead of `gh pr create`.
+
 ## Guarantees
 
 The script never passes `--no-verify` or `--no-gpg-sign`, never force-pushes,

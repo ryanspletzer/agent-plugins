@@ -59,7 +59,7 @@ the base directory your harness reports when it loads the skill.
      Report every listed reason and stop.
      Do not fix them unasked, do not update the branch,
      and do not change repo settings.
-   - `FAILED` — `gh pr merge` was attempted and did not land, or `gh` errored.
+   - `FAILED` — the merge was attempted and did not land, or `gh` errored.
      Relay the error text verbatim.
      Do not retry by hand or with another method.
    - `NOT_ATTEMPTED` — an earlier PR in the same run stopped it.
@@ -76,6 +76,19 @@ It never changes a repo's "Allow auto-merge" setting
 and never force-pushes, rebases, or resets a branch.
 Local sync uses `git switch`, `git pull --ff-only`, and `git branch -d` only;
 it never stashes or discards uncommitted changes.
+
+## Sessions without GraphQL
+
+A Claude Code cloud session refuses GitHub's GraphQL API, which most `gh pr` commands use.
+The script notices the refusal and does the same steps over the REST API through `gh api`,
+and says so in a `note:` line.
+Three things differ there:
+
+- `--auto` is `BLOCKED`, because queuing auto-merge exists only in GraphQL.
+- A required review that is missing is not known beforehand;
+  GitHub refuses the merge and the outcome is `FAILED` with its message.
+- A draft is `BLOCKED` as usual, and marking it ready also exists only in GraphQL,
+  so tell the user to mark it ready on GitHub rather than offering to do it over REST.
 
 ## Note
 
