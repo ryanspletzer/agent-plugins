@@ -8,7 +8,7 @@ OpenAI Codex CLI, GitHub Copilot CLI, Cursor (Grok Build), and the Antigravity C
 
 | Plugin | What it adds | License |
 | ------ | ------------ | ------- |
-| [`pr-flow`](plugins/pr-flow/README.md) | Scripted pull request flow: open a PR from named files or from one command run in every repo, then merge it once it is ready | Unlicense |
+| [`pr-flow`](plugins/pr-flow/README.md) | Scripted pull request flow: open a PR from named files or from one command run in every repo, report why its checks fail, then merge it once it is ready | Unlicense |
 | [`house-baseline`](plugins/house-baseline/README.md) | House standards for GitHub repos and code: always-on rules, settings, rulesets, standard files, CI, and per-language tooling rules | Unlicense |
 | [`dep-hygiene`](plugins/dep-hygiene/README.md) | Dependency hygiene checks and fixes: cool-downs, pinned tools, stale uv locks, uv pins, and Dependabot pull requests | Unlicense |
 | [`powershell-style`](plugins/powershell-style/README.md) | PowerShell best practices and style guidance, based on the PoshCode Practice and Style guide | CC BY-SA 4.0 |
