@@ -217,3 +217,111 @@ class TestLookupFailures:
             2026, 10, 28, 14, 35, 19, tzinfo=UTC
         )
         check.release_date.cache_clear()
+
+
+# --- REST fallback, for sessions that refuse GitHub's GraphQL API ---------
+
+REFUSAL = "HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API"
+
+
+def rest_pull(**overrides):
+    pull = {
+        "number": 7,
+        "title": "ci: bump actions/checkout from 4 to 5",
+        "body": "Bumps [actions/checkout](https://github.com/actions/checkout) from 4 to 5.",
+        "html_url": "https://github.com/ryanspletzer/dotfiles/pull/7",
+        "draft": False,
+        "created_at": "2026-10-01T00:00:00Z",
+        "mergeable": True,
+        "mergeable_state": "clean",
+        "head": {"ref": "dependabot/github_actions/actions/checkout-5", "sha": "a" * 40},
+        "base": {"ref": "main", "repo": {"full_name": "ryanspletzer/dotfiles"}},
+    }
+    pull.update(overrides)
+    return pull
+
+
+def run_(name, conclusion, status="completed"):
+    return {"name": name, "status": status, "conclusion": conclusion}
+
+
+class TestRestMapping:
+    def verdict(self, check, pull=None, runs=(), statuses=(), reviews=()):
+        node = check.pr_from_rest(pull or rest_pull(), list(runs), list(statuses), list(reviews))
+        return check.verdict(node)
+
+    def test_clean_pull_with_passing_checks_is_ready(self, check):
+        runs = [run_("ci", "success"), run_("opt", "skipped")]
+        assert self.verdict(check, runs=runs) == ("READY", [])
+
+    def test_no_checks_is_ready(self, check):
+        node = check.pr_from_rest(rest_pull(), [], [], [])
+        assert check.rollup_state(node) is None
+        assert check.verdict(node) == ("READY", [])
+
+    def test_failing_run_and_status_are_named(self, check):
+        runs = [run_("lint", "failure"), run_("ok", "success")]
+        statuses = [{"context": "ext", "state": "error"}]
+        assert self.verdict(check, runs=runs, statuses=statuses) == (
+            "CHECKS_FAILING",
+            ["lint", "ext"],
+        )
+
+    def test_unfinished_run_is_pending(self, check):
+        runs = [run_("slow", None, status="in_progress")]
+        assert self.verdict(check, runs=runs) == ("CHECKS_PENDING", [])
+
+    @pytest.mark.parametrize(
+        ("overrides", "expected"),
+        [
+            ({"draft": True}, "DRAFT"),
+            ({"mergeable": False, "mergeable_state": "dirty"}, "CONFLICTS"),
+            ({"mergeable_state": "behind"}, "BEHIND_BASE"),
+            ({"mergeable": None, "mergeable_state": "unknown"}, "UNKNOWN"),
+            ({"mergeable_state": "blocked"}, "NEEDS_APPROVAL"),
+        ],
+    )
+    def test_pull_states(self, check, overrides, expected):
+        assert self.verdict(check, pull=rest_pull(**overrides))[0] == expected
+
+    def test_latest_review_per_person_decides(self, check):
+        changes = {"login": "a", "state": "CHANGES_REQUESTED"}
+        approved = {"login": "a", "state": "APPROVED"}
+        comment = {"login": "a", "state": "COMMENTED"}
+        assert self.verdict(check, reviews=[approved, changes, comment])[0] == "CHANGES_REQUESTED"
+        assert self.verdict(check, reviews=[changes, approved])[0] == "READY"
+
+
+def test_refused_search_is_done_over_rest(check, monkeypatch):
+    import json
+    import subprocess
+
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        if command[:3] == ["gh", "api", "graphql"]:
+            return subprocess.CompletedProcess(command, 1, "", REFUSAL)
+        listing = "https://api.github.com/repos/ryanspletzer/dotfiles 7\n"
+        return subprocess.CompletedProcess(command, 0, listing, "")
+
+    def fake_rest(path, jq=None):
+        if path.endswith("/pulls/7"):
+            return rest_pull()
+        if "/check-runs" in path:
+            return {"check_runs": [run_("ci", "success")]}
+        if "/status" in path:
+            return {"statuses": []}
+        assert path.endswith("/pulls/7/reviews?per_page=100")
+        return json.loads('{"reviews": []}')
+
+    monkeypatch.setattr(check, "_rest_only", False)
+    monkeypatch.setattr(check.subprocess, "run", fake_run)
+    monkeypatch.setattr(check, "run_gh_rest", fake_rest)
+    [pr] = check.search_dependabot_prs("ryanspletzer")
+    assert pr["repository"]["nameWithOwner"] == "ryanspletzer/dotfiles"
+    assert check.verdict(pr) == ("READY", [])
+    assert calls[1][:6] == ["gh", "api", "--paginate", "--method", "GET", "search/issues"]
+    # Later reads skip GraphQL: no second refused call.
+    assert check.fetch_pr("ryanspletzer", "dotfiles", 7)["number"] == 7
+    assert len(calls) == 2

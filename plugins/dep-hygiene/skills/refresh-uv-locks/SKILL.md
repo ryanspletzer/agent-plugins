@@ -97,3 +97,6 @@ This skill requires `uv` on `PATH`, network access to the package index,
 and an authenticated `gh` CLI with permission to push and open PRs.
 Verify with `gh auth status` if the script reports authentication errors.
 Merging the resulting PRs is a separate step once their checks are green.
+
+In a session that refuses GitHub's GraphQL API, as a Claude Code cloud session does,
+the script opens the pull request over the REST API instead of `gh pr create`.

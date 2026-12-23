@@ -68,12 +68,26 @@ def choose_method(repo: str, requested: str, cache: dict[str, list[str]]) -> str
 def merge_pr(url: str, method: str) -> tuple[bool, str]:
     """Merge a PR with the given method; return (ok, stderr)."""
     result = run_gh(["pr", "merge", url, f"--{method}"])
+    path = check.gh_rest.pull_path(url)
+    if result.returncode != 0 and path and check.gh_rest.graphql_refused(result.stderr):
+        # A session that refuses GraphQL: the same merge over REST.
+        merge = ["api", "--method", "PUT", f"{path}/merge", "-f", f"merge_method={method}"]
+        result = run_gh(merge)
     return result.returncode == 0, result.stderr.strip()
 
 
 def verify_merged(url: str) -> tuple[str, str | None]:
     """Re-read a PR and return (state, short merge commit oid)."""
     result = run_gh(["pr", "view", url, "--json", "state,mergeCommit"])
+    path = check.gh_rest.pull_path(url)
+    if result.returncode != 0 and path and check.gh_rest.graphql_refused(result.stderr):
+        rest = run_gh(["api", path])
+        if rest.returncode != 0:
+            return "UNVERIFIED", None
+        pull = json.loads(rest.stdout)
+        if not pull.get("merged"):
+            return str(pull.get("state", "UNVERIFIED")).upper(), None
+        return "MERGED", (pull.get("merge_commit_sha") or "")[:7] or None
     if result.returncode != 0:
         return "UNVERIFIED", None
     data = json.loads(result.stdout)

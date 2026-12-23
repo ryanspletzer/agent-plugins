@@ -38,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
+from gh_rest import create_pr
 from repo_discovery import select_repos
 
 ACTION_USES_RE = re.compile(r"^(\s*(?:-\s+)?uses:\s*astral-sh/setup-uv@)(\S+)(\s*#.*)?$")
@@ -301,21 +302,7 @@ def make_pr(label, repo, files, uv_version, action_sha, action_tag):
         for f, (_, cs) in changed.items():
             body_lines.append(f"- `{f.relative_to(repo)}`: " + "; ".join(cs))
 
-        pr_url = run(
-            [
-                "gh",
-                "pr",
-                "create",
-                "--head",
-                branch,
-                "--title",
-                msg,
-                "--body",
-                "\n".join(body_lines),
-            ],
-            cwd=str(repo),
-        ).strip()
-        return pr_url
+        return create_pr(repo, branch, base, msg, "\n".join(body_lines))
     finally:
         git(repo, "switch", prev_branch)
 

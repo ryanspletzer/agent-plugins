@@ -6,7 +6,8 @@
 """Deterministically triage open Dependabot pull requests for mergeability.
 
 Queries the GitHub GraphQL API (via the `gh` CLI) for every open Dependabot
-PR across an owner's repositories, classifies each PR's mergeability using a
+PR across an owner's repositories (or the REST API, in a session that
+refuses GraphQL), classifies each PR's mergeability using a
 pure, precedence-ordered rule set, and prints a human-readable or JSON
 report. This script is read-only: it never merges, approves, or otherwise
 mutates anything on GitHub.
@@ -27,6 +28,10 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
+
+import gh_rest
 
 SEARCH_QUERY = """
 query($searchQuery: String!, $first: Int!, $after: String) {
@@ -164,11 +169,28 @@ UPDATE_PATTERN = re.compile(
 SHA_PATTERN = re.compile(r"[0-9a-fA-F]{7,40}")
 
 
+class GraphQLRefusedError(Exception):
+    """The session refuses GitHub's GraphQL API; the caller falls back to REST."""
+
+
+# Set once gh reports the refusal; later reads then go straight to REST.
+_rest_only = False
+
+
 def run_gh_graphql(extra_args: list[str]) -> dict[str, Any]:
-    """Run `gh api graphql` with the given extra args and return parsed JSON."""
+    """Run `gh api graphql` with the given extra args and return parsed JSON.
+
+    Raises `GraphQLRefusedError` in a session that refuses GraphQL.
+    """
+    global _rest_only
+    if _rest_only:
+        raise GraphQLRefusedError
     command = ["gh", "api", "graphql", *extra_args]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 0:
+        if gh_rest.graphql_refused(result.stderr):
+            _rest_only = True
+            raise GraphQLRefusedError
         print(result.stderr, file=sys.stderr, end="")
         sys.exit(1)
     return json.loads(result.stdout)
@@ -178,8 +200,10 @@ class GhLookupError(Exception):
     """A `gh api` REST call failed for a reason other than "not found"."""
 
 
-def run_gh_rest(path: str) -> dict[str, Any] | None:
+def run_gh_rest(path: str, jq: str | None = None) -> dict[str, Any] | None:
     """Run `gh api <path>`; return parsed JSON, or None when not found.
+
+    `jq` reshapes the response first, for an endpoint that returns a list.
 
     Unlike `run_gh_graphql` this never exits the script: a 404 (no such
     release or tag) is an expected outcome and simply means "not found".
@@ -187,7 +211,7 @@ def run_gh_rest(path: str) -> dict[str, Any] | None:
     `GhLookupError`, so a caller cannot mistake it for "not found".
     """
     result = subprocess.run(
-        ["gh", "api", path],
+        ["gh", "api", path, *(["--jq", jq] if jq else [])],
         capture_output=True,
         text=True,
     )
@@ -328,8 +352,136 @@ def cooldown_blockers(
     return blockers
 
 
+REST_FAILING = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+REST_DECIDING_REVIEWS = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
+
+
+def rest_review_decision(pull: dict[str, Any], reviews: list[dict[str, Any]]) -> str | None:
+    """Approximate GraphQL's reviewDecision, which REST does not give.
+
+    Changes requested by anyone's latest review count. Otherwise a pull
+    request GitHub reports as blocked counts as needing review: whatever
+    rule blocks it, it is not ready.
+    """
+    latest: dict[str, str] = {}
+    for review in reviews:
+        state = str(review.get("state") or "").upper()
+        if state in REST_DECIDING_REVIEWS:
+            latest[review.get("login") or ""] = state
+    if "CHANGES_REQUESTED" in latest.values():
+        return "CHANGES_REQUESTED"
+    return "REVIEW_REQUIRED" if pull.get("mergeable_state") == "blocked" else None
+
+
+def rest_rollup(
+    runs: list[dict[str, Any]], statuses: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Build GraphQL's statusCheckRollup from REST check runs and statuses."""
+    nodes: list[dict[str, Any]] = []
+    states: list[str] = []
+    for run in runs:
+        done = run.get("status") == "completed"
+        conclusion = str(run.get("conclusion") or "").upper() if done else None
+        nodes.append({"__typename": "CheckRun", "name": run["name"], "conclusion": conclusion})
+        states.append(conclusion or "PENDING")
+    for status in statuses:
+        state = str(status.get("state") or "").upper()
+        nodes.append({"__typename": "StatusContext", "context": status["context"], "state": state})
+        states.append(state)
+    if not nodes:
+        return None
+    if any(state in REST_FAILING for state in states):
+        overall = "FAILURE"
+    else:
+        overall = "PENDING" if "PENDING" in states else "SUCCESS"
+    return {"state": overall, "contexts": {"nodes": nodes}}
+
+
+def pr_from_rest(
+    pull: dict[str, Any],
+    runs: list[dict[str, Any]],
+    statuses: list[dict[str, Any]],
+    reviews: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Map a REST pull request onto the node shape the GraphQL queries return."""
+    mergeable = {True: "MERGEABLE", False: "CONFLICTING"}.get(pull.get("mergeable"), "UNKNOWN")
+    return {
+        "number": pull["number"],
+        "title": pull["title"],
+        "body": pull.get("body"),
+        "url": pull["html_url"],
+        "isDraft": bool(pull.get("draft")),
+        "createdAt": pull.get("created_at"),
+        "headRefName": pull["head"]["ref"],
+        "baseRefName": pull["base"]["ref"],
+        "repository": {"nameWithOwner": pull["base"]["repo"]["full_name"]},
+        "mergeable": mergeable,
+        "mergeStateStatus": str(pull.get("mergeable_state") or "unknown").upper(),
+        "reviewDecision": rest_review_decision(pull, reviews),
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": rest_rollup(runs, statuses)}}]},
+    }
+
+
+def _rest_or_exit(path: str, jq: str | None = None) -> dict[str, Any] | None:
+    """Read a REST path, exiting like a failed GraphQL call on a failed lookup."""
+    try:
+        return run_gh_rest(path, jq)
+    except GhLookupError as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)
+
+
+def rest_fetch_pr(owner: str, name: str, number: int) -> dict[str, Any] | None:
+    """Read one pull request, its checks, and its reviews over REST."""
+    base = f"repos/{owner}/{name}"
+    pull = _rest_or_exit(f"{base}/pulls/{number}")
+    if pull is None:
+        return None
+    sha = pull["head"]["sha"]
+    runs = _rest_or_exit(f"{base}/commits/{sha}/check-runs?per_page=100") or {}
+    status = _rest_or_exit(f"{base}/commits/{sha}/status?per_page=100") or {}
+    reviews = _rest_or_exit(
+        f"{base}/pulls/{number}/reviews?per_page=100",
+        "{reviews: [.[] | {login: .user.login, state: .state}]}",
+    )
+    return pr_from_rest(
+        pull,
+        runs.get("check_runs") or [],
+        status.get("statuses") or [],
+        (reviews or {}).get("reviews") or [],
+    )
+
+
+def rest_search_dependabot_prs(owner: str) -> list[dict[str, Any]]:
+    """Find every open Dependabot PR across an owner's repos over REST."""
+    query = f"is:pr is:open author:app/dependabot user:{owner} archived:false"
+    command = ["gh", "api", "--paginate", "--method", "GET", "search/issues"]
+    command += ["-f", f"q={query}", "-F", "per_page=100"]
+    command += ["--jq", '.items[] | "\\(.repository_url) \\(.number)"']
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        print(result.stderr, file=sys.stderr, end="")
+        sys.exit(1)
+    nodes: list[dict[str, Any]] = []
+    for line in result.stdout.splitlines():
+        repo_url, _, number = line.rpartition(" ")
+        repo_owner, name = repo_url.rstrip("/").split("/")[-2:]
+        node = rest_fetch_pr(repo_owner, name, int(number))
+        if node is not None:
+            nodes.append(node)
+    return nodes
+
+
 def search_dependabot_prs(owner: str) -> list[dict[str, Any]]:
     """Search GitHub for every open Dependabot PR across an owner's repos."""
+    try:
+        return graphql_search_dependabot_prs(owner)
+    except GraphQLRefusedError:
+        return rest_search_dependabot_prs(owner)
+
+
+def graphql_search_dependabot_prs(owner: str) -> list[dict[str, Any]]:
+    """Run the GraphQL search, page by page."""
     search_query = f"is:pr is:open author:app/dependabot user:{owner} archived:false"
     nodes: list[dict[str, Any]] = []
     after: str | None = None
@@ -366,7 +518,10 @@ def fetch_pr(owner: str, name: str, number: int) -> dict[str, Any] | None:
         "-F",
         f"number={number}",
     ]
-    data = run_gh_graphql(extra_args)
+    try:
+        data = run_gh_graphql(extra_args)
+    except GraphQLRefusedError:
+        return rest_fetch_pr(owner, name, number)
     repository = data["data"]["repository"]
     if repository is None:
         return None

@@ -34,6 +34,8 @@ The two Dependabot skills query GitHub for every repo the owner has;
 ## Layout
 
 `lib/repo_discovery.py` is shared by the scripts, which import it by a path relative to their own file.
+`lib/gh_rest.py` holds the REST fallbacks for a session that refuses GitHub's GraphQL API,
+as a Claude Code cloud session does.
 `refresh-uv-locks` and `merge-dependabot-prs` import their `check-` sibling the same way,
 so the skills work only when the plugin is installed whole.
 
