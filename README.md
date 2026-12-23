@@ -94,6 +94,13 @@ Load a plugin from the working tree, without installing:
 claude --plugin-dir ~/git/agent-plugins/plugins/powershell-style
 ```
 
+## Contributing
+
+This repository is public for reference only.
+Outside issues are closed automatically,
+and pull request creation is limited to collaborators.
+Feel free to fork it.
+
 ## License
 
 The repository is released under [the Unlicense](LICENSE),

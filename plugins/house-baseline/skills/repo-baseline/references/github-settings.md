@@ -40,6 +40,20 @@ Never disable pull requests outright; Ryan's own changes go through them.
 There is no matching setting for issues,
 which is why closed repos carry the auto-close workflow.
 
+## Commit comments (closed repos)
+
+Closed repos turn off comments on individual commits,
+the one remaining place an outside account could post once issues and pull requests are closed to it.
+Issues-only and open repos leave them on.
+
+- The setting is **Settings > General > Commits > Allow comments on individual commits**; uncheck it.
+- GitHub exposes it through neither the REST nor the GraphQL API (as of 2026-12-22),
+  so it is a manual step, and neither the checker nor the apply script covers it.
+  Move it into `apply_repo_baseline.py` once an API field exists.
+- Leave the account-level default (**Settings > Repositories > Commit comments**) on "Enabled by default":
+  it would also switch off comments in open and issues-only repos that have no explicit choice.
+- Existing commit comments stay visible; only new ones are blocked.
+
 ## Ruleset (gated tier)
 
 One ruleset named `protect-main`, defined in `assets/protect-main.ruleset.json`.

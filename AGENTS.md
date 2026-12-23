@@ -15,6 +15,8 @@ Cursor (Grok Build), and the Antigravity CLI.
 - `tests/<name>/` — pytest suites for a plugin's scripts, kept outside the plugin so installs stay lean.
 - `ruff.toml`, `Makefile` — one Python lint config and the verification targets.
 - `.github/workflows/ci.yml` — markdownlint, actionlint, ruff, pytest, and manifest consistency checks.
+- `.github/workflows/close-outside-contributions.yml` — closes outside issues; the repo is closed to contributions.
+  It is a byte-for-byte copy of the `repo-baseline` asset, so change the asset and copy it here.
 
 ## Commands
 
