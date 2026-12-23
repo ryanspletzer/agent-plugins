@@ -6,15 +6,19 @@ Cursor (Grok Build), and the Antigravity CLI.
 
 ## Layout
 
-- `.claude-plugin/marketplace.json` — the catalog Claude, Codex CLI, and Copilot CLI read.
+- `.claude-plugin/marketplace.json` — the catalog Claude and Copilot CLI read.
   The marketplace name is `ryanspletzer`.
 - `.cursor-plugin/marketplace.json` — the same catalog in Cursor's format.
-- `plugins/<name>/` — one directory per plugin, each with three manifests
-  (`.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `.antigravity-plugin/plugin.json`)
-  and its components (`skills/<skill>/SKILL.md`).
+- `.agents/plugins/marketplace.json` — the same catalog in Codex's format.
+  Codex falls back to the Claude catalog only when this one is absent.
+- `plugins/<name>/` — one directory per plugin, each with four manifests:
+  the portable [Agent Plugins](https://agent-plugins.org) `plugin.json` at its root, which Codex and Copilot CLI read,
+  and `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, and `.antigravity-plugin/plugin.json`.
+  Beside them sit its icon (`assets/icon.png`) and its components (`skills/<skill>/SKILL.md`).
 - `tests/<name>/` — pytest suites for a plugin's scripts, kept outside the plugin so installs stay lean.
+- `tests/marketplace/` — checks that the catalogs and manifests agree with each other.
 - `ruff.toml`, `Makefile` — one Python lint config and the verification targets.
-- `.github/workflows/ci.yml` — markdownlint, actionlint, ruff, pytest, and manifest consistency checks.
+- `.github/workflows/ci.yml` — markdownlint, actionlint, ruff, pytest, and `claude plugin validate`.
 - `.github/workflows/close-outside-contributions.yml` — closes outside issues; the repo is closed to contributions.
   It is a byte-for-byte copy of the `repo-baseline` asset, so change the asset and copy it here.
 
@@ -24,6 +28,9 @@ Cursor (Grok Build), and the Antigravity CLI.
 - Lint and format check: `make lint`.
 - Tests: `make test`.
 - Markdown: `make docs`.
+- Plugin validation: `make validate` (Claude Code's validator, pinned in the `Makefile`).
+- Antigravity's validator: `make validate-agy`.
+  It needs `agy` on `PATH` and is not part of `make check`, because CI has no pinned way to install it.
 
 ## Conventions
 
@@ -34,11 +41,17 @@ Cursor (Grok Build), and the Antigravity CLI.
 - All Markdown must pass `markdownlint-cli2` (config in `.markdownlint.yaml`):
   `npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules"`.
 - Use semantic line breaks (one sentence per line).
-- Adding a plugin means adding its directory and an entry in both marketplace files.
-  CI fails when the two catalogs list different plugins or a listed plugin lacks a manifest.
-- Keep a plugin's three manifests consistent with each other when changing its name or version.
-- The Claude manifest carries no `version`, so Claude Code tracks the commit;
+- Adding a plugin means adding its directory and an entry in all three marketplace files.
+  `tests/marketplace` fails when the catalogs list different plugins or a listed plugin lacks a manifest.
+- Keep a plugin's four manifests consistent with each other when changing its name, description, or keywords;
+  a catalog entry's `description` and `tags` repeat the manifest's `description` and `keywords`.
+- The portable and Claude manifests carry no `version`, so Claude Code tracks the commit;
   the Antigravity and Cursor manifests carry one because their validators expect it.
+  Codex reports a portable manifest without a version as `1.0.0` and still refreshes on `codex plugin add`.
+- The portable manifest's schema is closed: tool-specific fields go in that tool's own manifest.
+  Antigravity warns that the root `plugin.json` is shadowed by its own; that warning is expected.
+- A plugin's `assets/` directory holds only `icon.png`, a square PNG of at least 512 px.
+  Agent Plugins reserves the directory, so skill templates stay under the skill's own `assets/`.
 - Skills reference their bundled files by path relative to the skill directory,
   never by an absolute or home-relative path, so they work wherever a tool installs them.
 - Code shared by several skills of one plugin lives in that plugin's `lib/` directory,

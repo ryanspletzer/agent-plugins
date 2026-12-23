@@ -2,6 +2,7 @@
   "name": "pr-flow",
   "version": "1.0.0",
   "description": "Scripted pull request flow: commit named files and open a PR, then merge it once it is ready",
+  "logo": "assets/icon.png",
   "author": {
     "name": "Ryan Spletzer"
   },

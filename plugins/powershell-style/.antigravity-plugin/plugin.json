@@ -2,6 +2,7 @@
   "name": "powershell-style",
   "version": "1.0.0",
   "description": "PowerShell best practices and style guidance based on PoshCode/PowerShellPracticeAndStyle",
+  "logo": "assets/icon.png",
   "author": {
     "name": "Ryan Spletzer"
   },

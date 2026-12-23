@@ -334,6 +334,38 @@ function Get-UserInfo {
 }
 ```
 
+## Module Design
+
+### Separation of Concerns
+
+- **Tools**: Reusable functions in modules - accept parameters, output raw data
+- **Controllers**: Scripts that orchestrate tools - may format output
+
+```powershell
+# Tool (in module) - raw data output
+function Get-DiskInfo {
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    param([string]$ComputerName)
+
+    Get-CimInstance -ClassName Win32_LogicalDisk -ComputerName $ComputerName |
+        ForEach-Object -Process {
+            [PSCustomObject]@{
+                Drive = $_.DeviceID
+                SizeBytes = $_.Size          # Raw bytes, not formatted
+                FreeBytes = $_.FreeSpace
+            }
+        }
+}
+
+# Controller (script) - formats for specific use
+$report = Get-DiskInfo -ComputerName 'Server01' |
+    Select-Object -Property Drive,
+        @{N='SizeGB'; E={[math]::Round($_.SizeBytes/1GB, 2)}},
+        @{N='FreeGB'; E={[math]::Round($_.FreeBytes/1GB, 2)}}
+$report | Format-Table
+```
+
 ## Attribution
 
 Based on [PoshCode/PowerShellPracticeAndStyle](https://github.com/PoshCode/PowerShellPracticeAndStyle).

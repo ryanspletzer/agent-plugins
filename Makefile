@@ -4,14 +4,18 @@
 #   make lint    ruff check and format check
 #   make test    pytest suites under tests/
 #   make docs    markdownlint
+#   make validate      Claude Code's plugin validator
+#   make validate-agy  Antigravity's plugin validator (not in check: CI has no agy)
 
 PYTEST = uv run --no-project --exclude-newer "3 days" --with pytest pytest
 # Pinned so a new ruff release cannot change findings or formatting unasked.
 RUFF = uvx --exclude-newer "3 days" ruff@0.17.6
+# Pinned for the same reason; .npmrc holds the cool-down that npx applies.
+CLAUDE = npx --yes @anthropic-ai/claude-code@2.1.353
 
-.PHONY: check lint test docs
+.PHONY: check lint test docs validate validate-agy
 
-check: lint test docs
+check: lint test docs validate
 
 lint:
 	$(RUFF) check .
@@ -23,3 +27,13 @@ test:
 
 docs:
 	npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules"
+
+# A marketplace run does not open the listed plugins' skills, so each plugin
+# directory is validated too. Warnings pass: the missing version is deliberate.
+validate:
+	$(CLAUDE) plugin validate .
+	set -e; for dir in plugins/*/; do $(CLAUDE) plugin validate "$$dir"; done
+
+# Without --strict: the root plugin.json is shadowed here on purpose.
+validate-agy:
+	set -e; for dir in plugins/*/; do agy plugin validate "$$dir"; done

@@ -7,22 +7,48 @@
     {
       "name": "powershell-style",
       "source": "plugins/powershell-style",
-      "description": "PowerShell best practices and style guidance based on PoshCode/PowerShellPracticeAndStyle"
+      "description": "PowerShell best practices and style guidance based on PoshCode/PowerShellPracticeAndStyle",
+      "category": "development",
+      "tags": [
+        "powershell",
+        "style",
+        "best-practices"
+      ]
     },
     {
       "name": "pr-flow",
       "source": "plugins/pr-flow",
-      "description": "Scripted pull request flow: commit named files and open a PR, then merge it once it is ready"
+      "description": "Scripted pull request flow: commit named files and open a PR, then merge it once it is ready",
+      "category": "productivity",
+      "tags": [
+        "git",
+        "github",
+        "pull-request"
+      ]
     },
     {
       "name": "house-baseline",
       "source": "plugins/house-baseline",
-      "description": "House standards for GitHub repos and code: always-on rules, repo settings, rulesets, standard files, CI, and per-language tooling rules"
+      "description": "House standards for GitHub repos and code: always-on rules, repo settings, rulesets, standard files, CI, and per-language tooling rules",
+      "category": "development",
+      "tags": [
+        "github",
+        "repository",
+        "conventions",
+        "tooling"
+      ]
     },
     {
       "name": "dep-hygiene",
       "source": "plugins/dep-hygiene",
-      "description": "Dependency hygiene checks and fixes: cool-downs, pinned tools, stale uv locks, uv pins, and Dependabot pull requests"
+      "description": "Dependency hygiene checks and fixes: cool-downs, pinned tools, stale uv locks, uv pins, and Dependabot pull requests",
+      "category": "security",
+      "tags": [
+        "dependencies",
+        "dependabot",
+        "uv",
+        "github-actions"
+      ]
     }
   ],
   "metadata": {
