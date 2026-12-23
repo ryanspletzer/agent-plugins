@@ -7,7 +7,7 @@ and a script does every `git` and `gh` step.
 | Skill | What it does |
 | ----- | ------------ |
 | `open-pr` | Commits the files you name on a new or current branch, pushes, and opens a pull request |
-| `merge` | Checks a pull request is ready, merges it with the method the repo allows, verifies, and syncs the local clone |
+| `merge-pr` | Checks a pull request is ready, merges it with the method the repo allows, verifies, and syncs the local clone |
 
 ## Requirements
 
@@ -20,13 +20,13 @@ and a script does every `git` and `gh` step.
 The scripts apply Ryan Spletzer's conventions in repos owned by `ryanspletzer`:
 Conventional Commit subjects, `<type>/<kebab-slug>` branches, and merge commits only.
 Pass `--owner NAME` to apply them to another owner's repos.
-In any other repo `open-pr` skips the format checks and `merge` uses the method the repo allows.
+In any other repo `open-pr` skips the format checks and `merge-pr` uses the method the repo allows.
 
 ## Safety
 
 - Both scripts are dry-run capable and report exactly one outcome.
 - `open-pr` stages only the named files and never force-pushes, stashes, or bypasses hooks or signing.
-- `merge` never passes `--admin`, never retries with another method, and never rewrites a branch.
+- `merge-pr` never passes `--admin`, never retries with another method, and never rewrites a branch.
 
 ## Installation
 

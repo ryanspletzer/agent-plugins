@@ -14,7 +14,7 @@ The model must not drive git or run `gh pr create` itself.
 It writes the commit message and pull request body, names the files,
 and runs the script below.
 
-Companion to the `merge` skill:
+Companion to the `merge-pr` skill:
 this gets a change into a pull request, that lands it.
 Review is separate (`/code-review`).
 

@@ -1,6 +1,6 @@
 """Pure-logic tests for the merge skill's script.
 
-Loads plugins/pr-flow/skills/merge/scripts/merge_pr.py by path and exercises URL
+Loads plugins/pr-flow/skills/merge-pr/scripts/merge_pr.py by path and exercises URL
 parsing, readiness reasons, method selection, branch-deletion policy, remote
 matching, merge argv construction, and post-merge classification. No network.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-SCRIPT = REPO / "plugins/pr-flow/skills/merge/scripts/merge_pr.py"
+SCRIPT = REPO / "plugins/pr-flow/skills/merge-pr/scripts/merge_pr.py"
 
 URL = "https://github.com/ryanspletzer/dotfiles/pull/7"
 
