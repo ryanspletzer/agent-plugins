@@ -61,8 +61,10 @@ if sys.version_info < (3, 11):  # noqa: UP036 - friendly error when run under an
 
 CHECK_SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "check-stale-locks" / "scripts"
 sys.path.insert(0, str(CHECK_SCRIPTS_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 import check_stale_locks as check  # noqa: E402
+from gh_rest import create_pr  # noqa: E402
 
 REFRESH_VERDICTS = {"STALE", "DIRECT_ONLY"}
 BRANCH_PREFIX = "chore/refresh-uv-locks-"
@@ -309,22 +311,7 @@ def refresh_repo(
         try:
             git(repo_path, "commit", "-m", COMMIT_TITLE, "-m", body)
             git(repo_path, "push", "-u", "origin", branch)
-            pr_url = run(
-                [
-                    "gh",
-                    "pr",
-                    "create",
-                    "--head",
-                    branch,
-                    "--base",
-                    base,
-                    "--title",
-                    COMMIT_TITLE,
-                    "--body",
-                    body,
-                ],
-                cwd=str(repo_path),
-            ).strip()
+            pr_url = create_pr(repo_path, branch, base, COMMIT_TITLE, body)
         except subprocess.CalledProcessError as exc:
             ahead = git(repo_path, "rev-list", "--count", f"origin/{base}..HEAD")
             if ahead == "0":

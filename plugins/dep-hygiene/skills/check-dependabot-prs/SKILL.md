@@ -81,6 +81,11 @@ The JSON report carries a `cooling_down` list per PR.
 The script queries every repo the owner has on GitHub, so it does not need local clones.
 Where `gh` can reach only one repo, as in a cloud session, pass `--repo OWNER/NAME`.
 
+In a session that refuses GitHub's GraphQL API, as a Claude Code cloud session does,
+the script reads the same things over the REST API.
+REST gives no review decision, so there a pull request that GitHub reports as blocked
+is `NEEDS_APPROVAL`, whatever rule blocks it.
+
 This skill requires an authenticated `gh` CLI.
 Verify with `gh auth status` if the script reports authentication errors.
 

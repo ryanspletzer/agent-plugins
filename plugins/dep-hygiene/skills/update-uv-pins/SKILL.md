@@ -47,7 +47,8 @@ rewriting the pins line-by-line so comments and formatting are preserved
 and the uv image tag in Dockerfiles, except images pinned by digest),
 then per changed repo: branching off the default branch,
 committing with a conventional-commit message, pushing,
-and opening a PR via `gh`.
+and opening a PR via `gh`
+(over the REST API in a session that refuses GitHub's GraphQL API, as a Claude Code cloud session does).
 Repos already at the latest versions are skipped,
 as are repos whose pinned files have uncommitted changes
 (reported so the user can resolve them).
