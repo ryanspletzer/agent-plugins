@@ -51,6 +51,9 @@ jobs:
         with:
           # Pinned so a new uv release cannot change behaviour unasked.
           version: "0.14.0"
+          # Nothing to key a cache on: there is no lockfile or pyproject.toml,
+          # and the Makefile fetches only ruff and pytest.
+          enable-cache: false
 
       # The Makefile passes the dependency cool-down on every uv command.
       - name: Lint Python
