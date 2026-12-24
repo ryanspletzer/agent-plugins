@@ -17,7 +17,7 @@ and runs the script below.
 Companion to the `open-pr` skill:
 that one publishes edits already made in one work tree,
 this one makes the same change in many repos.
-Merging the resulting pull requests is the `merge-pr` skill, one at a time.
+Merging the resulting pull requests is the `merge-fleet-prs` skill.
 
 Paths below are relative to this skill's directory,
 the base directory your harness reports when it loads the skill.
