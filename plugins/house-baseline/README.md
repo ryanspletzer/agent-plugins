@@ -21,7 +21,10 @@ Templates live in each skill's `assets/` directory.
 ## Scope
 
 The baselines describe repos owned by `ryanspletzer` and are opinionated on purpose.
-They do not apply to forks or to other people's repos.
+A repo's own `AGENTS.md` can extend or override a house rule.
+In forks and other people's repos the project's conventions apply instead,
+apart from the machine-level rules and three hard limits;
+`house-rules` says how each case combines.
 `house-rules` is the source of truth for the house rules.
 The global agent instructions in the home repo (`~/.agents/AGENTS.md`) only point to it,
 so the rules live in one place and reach every session that has this plugin.
