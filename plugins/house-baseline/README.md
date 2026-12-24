@@ -5,7 +5,7 @@ Ryan Spletzer's house standards, as three skills an agent reads before it sets u
 | Skill | What it covers |
 | ----- | -------------- |
 | `repo-baseline` | GitHub repo settings, the `protect-main` ruleset, security features, standard files, CI layout, Dependabot, and releases, with scripts that audit drift and apply the settings |
-| `house-rules` | The rules for every change: Markdown style, git workflow, GitHub Actions hardening, Python packaging with uv, and PowerShell module management |
+| `house-rules` | The rules for every change: Markdown style, git workflow, GitHub Actions hardening, scripted work, Python packaging with uv, and PowerShell module management |
 | `code-baseline` | Per-language tooling rules for Python, TypeScript, shell, PowerShell, C#, and YAML, the three-day dependency cool-down, and a scaffold for the Python configuration |
 
 Each skill is a short entry point plus reference files, so an agent loads only the topic in hand.

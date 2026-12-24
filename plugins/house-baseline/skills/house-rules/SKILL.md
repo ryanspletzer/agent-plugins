@@ -2,7 +2,7 @@
 name: house-rules
 description: >-
   Ryan's house rules: Markdown style, git workflow (branches, commits, pull requests,
-  merging, signing, GitHub Actions hardening), Python packaging with uv,
+  merging, signing, GitHub Actions hardening), scripted work, Python packaging with uv,
   and PowerShell module management.
   Use before writing or editing code, Markdown, commits, branches, or pull requests,
   and whenever instructions or another skill point to the house rules.
@@ -113,6 +113,28 @@ follow it when starting a project, adding tooling or CI checks, or writing scrip
 Two rules apply everywhere:
 run a repo's lint, format, and test commands as its `AGENTS.md` names them,
 and never bypass the three-day dependency cool-down.
+
+## Scripted work
+
+Prefer deterministic, scripted work over ad hoc or manual steps.
+The global agent instructions state this principle so it holds before this skill loads;
+the rules here say how to apply it.
+
+- **When:** a task that will be repeated, that runs the same steps across several repos or files,
+  or whose result can be checked mechanically gets a script.
+  A one-off lookup or a small edit is done directly.
+- **Existing scripts first:** where a repo or skill already has a script for the job, run it
+  rather than composing the same commands by hand.
+  Where it falls short, extend it instead of working around it or handing Ryan a manual step.
+- **Dry run by default:** a script that changes anything prints its plan and changes nothing
+  until it is re-run with an explicit flag such as `--apply`.
+- **Same input, same result:** the script decides by rules written in its code and reports one named outcome.
+  Judgment belongs in choosing to run it and in reading what it reports.
+- **Skills:** a skill with a repeatable procedure keeps that procedure in a script,
+  and its `SKILL.md` says when to run it and how to read the outcome.
+  A skill that is reference material or pure judgment stays prose.
+
+The language and tooling rules for the script itself are in the `code-baseline` skill.
 
 ## Python packaging
 
