@@ -41,9 +41,23 @@ and `--more PATH` for the file that holds the conventions.
 Outcomes are `WROTE`, `WOULD_WRITE`, `UNCHANGED`, `KEPT` (an existing file differs), and `FAILED`.
 To write it in every repo at once, pass the command to the `open-fleet-prs` skill of the `pr-flow` plugin.
 
-Git does not read the file on its own.
-Each clone opts in once with `git config commit.template .gitmessage`;
-without that, the machine-wide template still applies.
+Git does not read the file on its own:
+each clone opts in through its own `commit.template` setting,
+and without it the machine-wide template still applies.
+Set it with the script, which visits every clone under `~/git` that has a `.gitmessage` at its root:
+
+```bash
+uv run --script scripts/set_commit_template.py
+```
+
+It is a dry run until `--apply` is passed; `--repo NAME` (repeatable) limits it to some clones.
+Outcomes are `SET`, `WOULD_SET`, `IN_SYNC`, `KEPT` (the clone already names another template),
+`SKIPPED` (no `.gitmessage` in the work tree), and `FAILED`.
+Run it again after cloning a repo or adding the file to one.
+
+Once a clone opts in, `git commit` without `-m` fails on a branch cut before the file existed,
+with `could not read '.gitmessage'`.
+Merge the default branch into that branch to bring the file in.
 
 ## VS Code extensions
 
