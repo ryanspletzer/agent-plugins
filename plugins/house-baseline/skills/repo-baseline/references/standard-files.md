@@ -11,7 +11,7 @@ Templates are in `assets/`; copy them, then adapt to the repo.
 | `.gitignore` | |
 | `.editorconfig` | From `assets/editorconfig` |
 | `.gitattributes` | From `assets/gitattributes`; LF everywhere |
-| `.gitmessage` | From `assets/gitmessage`; see below |
+| `.gitmessage` | From `assets/gitmessage`, written by `scripts/write_gitmessage.py`; see below |
 | `.markdownlint.yaml` | From `assets/markdownlint.yaml`; YAML, `line_length: 120` |
 | `.vscode/extensions.json` | The base extensions below, plus what the project needs |
 
@@ -25,6 +25,21 @@ adapted to the repo it sits in:
 - A repo that adds commit types to the house list gets a `Types this repo adds:` line under `Types:`,
   and a line pointing at the file that says which type fits which change.
 - Every line is a comment or blank, and the first line stays blank, so the message starts there.
+
+Write the file with the script rather than by hand.
+It is a dry run that prints the template until `--apply` is passed,
+and it keeps an existing `.gitmessage` that differs unless `--refresh` is passed:
+
+```bash
+uv run --script scripts/write_gitmessage.py --repo-dir PATH
+```
+
+It reads the scopes and added types from the repo's commit history.
+Where the repo's written conventions differ from its history,
+pass them instead: `--scope NAME` and `--type NAME` (both repeatable),
+and `--more PATH` for the file that holds the conventions.
+Outcomes are `WROTE`, `WOULD_WRITE`, `UNCHANGED`, `KEPT` (an existing file differs), and `FAILED`.
+To write it in every repo at once, pass the command to the `open-fleet-prs` skill of the `pr-flow` plugin.
 
 Git does not read the file on its own.
 Each clone opts in once with `git config commit.template .gitmessage`;
