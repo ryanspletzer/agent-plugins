@@ -52,6 +52,7 @@ REQUIRED_ROOT_FILES = [
     ".gitignore",
     ".editorconfig",
     ".gitattributes",
+    ".gitmessage",
     ".markdownlint.yaml",
     ".vscode/extensions.json",
 ]

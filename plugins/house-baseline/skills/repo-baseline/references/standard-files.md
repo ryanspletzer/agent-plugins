@@ -11,8 +11,24 @@ Templates are in `assets/`; copy them, then adapt to the repo.
 | `.gitignore` | |
 | `.editorconfig` | From `assets/editorconfig` |
 | `.gitattributes` | From `assets/gitattributes`; LF everywhere |
+| `.gitmessage` | From `assets/gitmessage`; see below |
 | `.markdownlint.yaml` | From `assets/markdownlint.yaml`; YAML, `line_length: 120` |
 | `.vscode/extensions.json` | The base extensions below, plus what the project needs |
+
+## Commit message template
+
+`.gitmessage` is the house commit format as a template for `git commit`,
+adapted to the repo it sits in:
+
+- The `Scope:` line names the scopes the repo uses most.
+  A new repo keeps the template's generic examples until it has scopes of its own.
+- A repo that adds commit types to the house list gets a `Types this repo adds:` line under `Types:`,
+  and a line pointing at the file that says which type fits which change.
+- Every line is a comment or blank, and the first line stays blank, so the message starts there.
+
+Git does not read the file on its own.
+Each clone opts in once with `git config commit.template .gitmessage`;
+without that, the machine-wide template still applies.
 
 ## VS Code extensions
 
