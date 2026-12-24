@@ -71,7 +71,6 @@ Every repo lists these base extensions, whatever its language:
 | Extension ID | What it is for |
 | ------------ | -------------- |
 | `anthropic.claude-code` | Claude Code IDE integration |
-| `github.copilot` | GitHub Copilot completions |
 | `github.copilot-chat` | GitHub Copilot chat |
 | `editorconfig.editorconfig` | EditorConfig support, which VS Code lacks natively |
 | `oderwat.indent-rainbow` | Rainbow indent guides |
