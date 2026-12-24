@@ -1,7 +1,6 @@
 {
   "recommendations": [
     "anthropic.claude-code",
-    "github.copilot",
     "github.copilot-chat",
     "editorconfig.editorconfig",
     "oderwat.indent-rainbow",
