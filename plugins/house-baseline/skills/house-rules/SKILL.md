@@ -126,6 +126,12 @@ the rules here say how to apply it.
 - **Existing scripts first:** where a repo or skill already has a script for the job, run it
   rather than composing the same commands by hand.
   Where it falls short, extend it instead of working around it or handing Ryan a manual step.
+- **Language:** a script does not have to be Python.
+  Follow the convention the repo or skill already has.
+  Where it has none, use the simplest language that fits the job:
+  shell for a short run of commands, PowerShell for Windows or PowerShell-module work,
+  and Python once the script needs data structures, real argument parsing, or tests,
+  runs past about 100 lines, or has to work on both Windows and Unix.
 - **Dry run by default:** a script that changes anything prints its plan and changes nothing
   until it is re-run with an explicit flag such as `--apply`.
 - **Same input, same result:** the script decides by rules written in its code and reports one named outcome.
