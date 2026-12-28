@@ -100,6 +100,9 @@ in other people's repos the project's conventions replace them (see Project rule
   Scripted recurring branches append a `-YYYYMMDD-HHMMSS` stamp.
   When a session starts on a branch a tool assigned, such as `claude/...` in a cloud session,
   rename it to this form before the first push.
+- **Staging:** stage only the files the task changed, each by name;
+  never `git add -A`, `git add .`, or `git commit -a`.
+  Leave any other change in the working tree alone unless asked.
 - **Commits:** Conventional Commits, `<type>(<optional scope>): <subject>`.
   The subject is imperative, lower case, has no trailing period, and is at most 72 characters.
   Types: `feat`, `fix`, `docs`, `chore`, `ci`, `test`, `refactor`, `perf`, `style`, `build`, `revert`.
