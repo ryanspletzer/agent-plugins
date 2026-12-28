@@ -76,7 +76,19 @@ GitHub Actions hardening, and the `repo-baseline` and `code-baseline` skills.
 
 When creating or editing any Markdown — including brand-new files —
 the output must pass markdownlint-cli2 (fix issues automatically, never ask)
-and use semantic line breaks (one sentence per line).
+and use semantic line breaks.
+
+- **Semantic line breaks:** start each sentence on a new line,
+  and break after a clause (at a comma, semicolon, colon, or em dash) when it aids readability.
+  Never break within a hyphenated word.
+  The breaks are for source readability and diffs only; they must not change the rendered output.
+- **Config:** a repo's `.markdownlint.yaml` comes from the `repo-baseline` skill:
+  YAML rather than JSONC, with `line_length: 120`.
+- **Where to run it:** markdownlint-cli2 looks for config from the linted file's directory
+  up to the directory it is run from, and never above that.
+  Run it from the directory that holds `.markdownlint.yaml` (usually the repo root),
+  or pass `--config <path>/.markdownlint.yaml`.
+  Run from a subdirectory below the config, it silently falls back to the default `line_length: 80`.
 
 ## Git workflow
 
