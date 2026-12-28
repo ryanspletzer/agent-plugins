@@ -602,8 +602,27 @@ def git_step(args: list[str], label: str) -> tuple[bool, dict[str, Any]]:
     return False, step(False, f"{label}: {detail}")
 
 
+def branch_worktree(branch: str) -> str | None:
+    """Return the path of the worktree that has the branch checked out, or None."""
+    listing = run_git(["worktree", "list", "--porcelain"])
+    if listing.returncode != 0:
+        return None
+    path = None
+    for line in listing.stdout.splitlines():
+        if line.startswith("worktree "):
+            path = line.removeprefix("worktree ")
+        elif line == f"branch refs/heads/{branch}":
+            return path
+    return None
+
+
 def sync_local(repo: str, base: str, head: str) -> list[dict[str, Any]]:
-    """Sync the local clone after a merge; never raises, never discards work."""
+    """Sync the local clone after a merge; never raises, never discards work.
+
+    A branch can be checked out in only one worktree of a clone, so a base
+    branch that another worktree holds is not switched to, and a head branch
+    that a worktree holds is not deleted; each is reported, not attempted.
+    """
     inside = run_git(["rev-parse", "--is-inside-work-tree"])
     remotes = run_git(["remote", "-v"]) if inside.returncode == 0 else None
     if remotes is None or remotes.returncode != 0 or not remotes_match(remotes.stdout, repo):
@@ -612,7 +631,16 @@ def sync_local(repo: str, base: str, head: str) -> list[dict[str, Any]]:
     log: list[dict[str, Any]] = []
     on_base = False
     branch = current_branch()
-    if branch == head and head != base:
+    held = branch_worktree(base) if branch == head and head != base else None
+    if held:
+        log.append(
+            step(
+                None,
+                f"{base} is checked out in the worktree at {held}: "
+                f"left this checkout on {head} and did not pull",
+            )
+        )
+    elif branch == head and head != base:
         ok, record = git_step(["switch", base], f"git switch {base}")
         log.append(record)
         if not ok:
@@ -631,7 +659,15 @@ def sync_local(repo: str, base: str, head: str) -> list[dict[str, Any]]:
 
     if head != base:
         exists = run_git(["show-ref", "--verify", "--quiet", f"refs/heads/{head}"])
-        if exists.returncode == 0:
+        held = branch_worktree(head) if exists.returncode == 0 else None
+        if held:
+            log.append(
+                step(
+                    None,
+                    f"local branch {head} is checked out in the worktree at {held}: left in place",
+                )
+            )
+        elif exists.returncode == 0:
             ok, record = git_step(["branch", "-d", head], f"git branch -d {head}")
             if not ok:
                 record["text"] += " (left in place)"

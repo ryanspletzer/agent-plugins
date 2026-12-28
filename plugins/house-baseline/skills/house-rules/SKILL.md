@@ -158,6 +158,9 @@ the rules here say how to apply it.
   until it is re-run with an explicit flag such as `--apply`.
 - **Same input, same result:** the script decides by rules written in its code and reports one named outcome.
   Judgment belongs in choosing to run it and in reading what it reports.
+- **Any checkout:** a script that reads or changes a repo works from a linked worktree
+  and on a detached HEAD, or reports a named outcome saying why it did nothing.
+  A directory whose `.git` is a file is a worktree or submodule, so repo discovery skips it.
 - **Skills:** a skill with a repeatable procedure keeps that procedure in a script,
   and its `SKILL.md` says when to run it and how to read the outcome.
   A skill that is reference material or pure judgment stays prose.

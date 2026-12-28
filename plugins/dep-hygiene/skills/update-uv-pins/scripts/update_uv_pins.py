@@ -38,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
+from checkout import saved_checkout
 from gh_rest import create_pr
 from repo_discovery import select_repos
 
@@ -255,7 +256,7 @@ def make_pr(label, repo, files, uv_version, action_sha, action_tag):
         print(f"skipping {label}: uncommitted changes in {', '.join(rel_paths)}")
         return None
 
-    prev_branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    previous = saved_checkout(repo)
     git(repo, "fetch", "origin")
     try:
         base_ref = git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
@@ -276,7 +277,7 @@ def make_pr(label, repo, files, uv_version, action_sha, action_tag):
 
         if not changed:
             print(f"  {label}: already up to date with origin/{base}")
-            git(repo, "switch", prev_branch)
+            git(repo, "switch", *previous)
             git(repo, "branch", "-D", branch)
             return None
 
@@ -304,7 +305,8 @@ def make_pr(label, repo, files, uv_version, action_sha, action_tag):
 
         return create_pr(repo, branch, base, msg, "\n".join(body_lines))
     finally:
-        git(repo, "switch", prev_branch)
+        if saved_checkout(repo) != previous:
+            git(repo, "switch", *previous)
 
 
 def main():
