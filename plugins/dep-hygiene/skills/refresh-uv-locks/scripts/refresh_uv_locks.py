@@ -64,6 +64,7 @@ sys.path.insert(0, str(CHECK_SCRIPTS_DIR))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 import check_stale_locks as check  # noqa: E402
+from checkout import saved_checkout  # noqa: E402
 from gh_rest import create_pr  # noqa: E402
 
 REFRESH_VERDICTS = {"STALE", "DIRECT_ONLY"}
@@ -263,7 +264,7 @@ def refresh_repo(
             "results": [],
         }
 
-    prev_branch = git(repo_path, "rev-parse", "--abbrev-ref", "HEAD")
+    previous = saved_checkout(repo_path)
     git(repo_path, "fetch", "origin")
     base = default_base_branch(repo_path)
     stamp = datetime.datetime.now(tz=datetime.UTC).strftime("%Y%m%d-%H%M%S")
@@ -296,7 +297,7 @@ def refresh_repo(
             results.append({"project": project["project"], "outcome": "REFRESHED", "note": None})
 
         if not refreshed:
-            git(repo_path, "switch", prev_branch)
+            git(repo_path, "switch", *previous)
             git(repo_path, "branch", "-D", branch)
             outcome = "FAILED" if any(r["outcome"] == "FAILED" for r in results) else "SKIPPED"
             return {
@@ -328,9 +329,8 @@ def refresh_repo(
                 "results": results,
             }
     finally:
-        current = git(repo_path, "rev-parse", "--abbrev-ref", "HEAD")
-        if current != prev_branch:
-            git(repo_path, "switch", prev_branch)
+        if saved_checkout(repo_path) != previous:
+            git(repo_path, "switch", *previous)
         if discard_branch:
             git(repo_path, "branch", "-D", branch)
 

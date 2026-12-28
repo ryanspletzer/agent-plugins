@@ -40,7 +40,9 @@ def discover_repos(
     as the value matched against --repo. When `owner` is set and no explicit
     --repo filter is given, repos under the git root whose origin remote
     belongs to a different GitHub owner (clones of other people's repos)
-    are skipped; the home repo is always the user's own.
+    are skipped; the home repo is always the user's own. A linked worktree
+    under the git root is never listed; `current_repo` is how a script acts
+    on one.
     """
     repos: list[tuple[str, Path]] = []
 
@@ -48,7 +50,9 @@ def discover_repos(
         for entry in sorted(git_root.iterdir()):
             if not entry.is_dir():
                 continue
-            if not (entry / ".git").exists():
+            # A linked worktree or submodule has a .git file and is not a clone:
+            # its repo is already in the list, or is not one of these repos.
+            if not (entry / ".git").is_dir():
                 continue
             if (
                 owner is not None
@@ -72,7 +76,8 @@ def current_repo(start: Path) -> list[tuple[str, Path]]:
     """Return the (label, path) pair of the git repo containing `start`.
 
     The list is empty when `start` is not inside a git work tree. The label
-    is the repo's directory name, or "home" for the home-folder repo.
+    is the repo's directory name, or "home" for the home-folder repo. Inside
+    a linked worktree the path and the label are the worktree's own.
     """
     result = subprocess.run(
         ["git", "-C", str(start), "rev-parse", "--show-toplevel"],

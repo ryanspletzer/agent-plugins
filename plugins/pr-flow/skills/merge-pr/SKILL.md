@@ -81,6 +81,9 @@ It never changes a repo's "Allow auto-merge" setting
 and never force-pushes, rebases, or resets a branch.
 Local sync uses `git switch`, `git pull --ff-only`, and `git branch -d` only;
 it never stashes or discards uncommitted changes.
+A branch that another worktree of the clone has checked out is left as it is:
+the base branch is not switched to or pulled, and the head branch is not deleted.
+The local-clone lines name the worktree, and the merge itself is unaffected.
 
 ## Sessions without GraphQL
 

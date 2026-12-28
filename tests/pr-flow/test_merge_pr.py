@@ -2,10 +2,12 @@
 
 Loads plugins/pr-flow/skills/merge-pr/scripts/merge_pr.py by path and exercises URL
 parsing, readiness reasons, method selection, branch-deletion policy, remote
-matching, merge argv construction, and post-merge classification. No network.
+matching, merge argv construction, and post-merge classification. The local
+sync runs real git against a local bare origin in a temp directory. No network.
 """
 
 import importlib.util
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -608,3 +610,96 @@ def test_other_gh_errors_do_not_switch_to_rest(mp, monkeypatch):
     assert pr is None
     assert err == "HTTP 401: Bad credentials"
     assert mp.rest_mode() is False
+
+
+# --- Local sync, with real git --------------------------------------------
+
+HEAD = "feat/thing"
+
+
+def git(cwd, *args):
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+@pytest.fixture
+def clone(mp, tmp_path, monkeypatch):
+    """A clone of a local bare origin, on main, with a merged feat/thing branch."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+    (tmp_path / "gitconfig").write_text(
+        "[user]\n\tname = Test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n"
+    )
+    git(tmp_path, "init", "--bare", "origin.git")
+    git(tmp_path, "clone", "origin.git", "demo")
+    path = tmp_path / "demo"
+    git(path, "commit", "--allow-empty", "-m", "chore: start")
+    git(path, "push", "-u", "origin", "main")
+    git(path, "branch", HEAD)
+    # A local path is not a GitHub URL, so say the remote is the PR's repo.
+    monkeypatch.setattr(mp, "remotes_match", lambda text, repo: True)
+    return path
+
+
+def sync(mp, monkeypatch, cwd):
+    monkeypatch.chdir(cwd)
+    return mp.sync_local("ryanspletzer/demo", "main", HEAD)
+
+
+def texts(log):
+    return [entry["text"] for entry in log]
+
+
+def test_sync_on_the_head_branch_switches_pulls_and_deletes(mp, clone, monkeypatch):
+    git(clone, "switch", HEAD)
+    log = sync(mp, monkeypatch, clone)
+    assert [entry["ok"] for entry in log] == [True, True, True, True]
+    assert texts(log)[0] == "git switch main"
+    assert git(clone, "symbolic-ref", "--short", "HEAD") == "main"
+    assert git(clone, "branch", "--list", HEAD) == ""
+
+
+def test_sync_in_a_worktree_leaves_the_base_another_worktree_holds(
+    mp, clone, monkeypatch, tmp_path
+):
+    linked = tmp_path / "linked"
+    git(clone, "worktree", "add", str(linked), HEAD)
+    log = sync(mp, monkeypatch, linked)
+
+    assert all(entry["ok"] is not False for entry in log)
+    base, branch, fetch = texts(log)
+    assert base.startswith("main is checked out in the worktree at ")
+    assert base.endswith(f"demo: left this checkout on {HEAD} and did not pull")
+    assert branch.startswith(f"local branch {HEAD} is checked out in the worktree at ")
+    assert branch.endswith("linked: left in place")
+    assert fetch == "git fetch --prune"
+    assert git(linked, "symbolic-ref", "--short", "HEAD") == HEAD
+    assert git(clone, "symbolic-ref", "--short", "HEAD") == "main"
+
+
+def test_sync_on_the_base_keeps_a_head_branch_a_worktree_holds(mp, clone, monkeypatch, tmp_path):
+    linked = tmp_path / "linked"
+    git(clone, "worktree", "add", str(linked), HEAD)
+    log = sync(mp, monkeypatch, clone)
+
+    assert [entry["ok"] for entry in log] == [True, None, True]
+    assert texts(log)[0] == "git pull --ff-only"
+    assert texts(log)[1].endswith("linked: left in place")
+    assert git(clone, "branch", "--list", HEAD) != ""
+
+
+def test_sync_in_a_worktree_switches_to_a_base_no_worktree_holds(mp, clone, monkeypatch, tmp_path):
+    linked = tmp_path / "linked"
+    git(clone, "worktree", "add", str(linked), HEAD)
+    git(clone, "switch", "--detach")
+    log = sync(mp, monkeypatch, linked)
+
+    assert [entry["ok"] for entry in log] == [True, True, True, True]
+    assert git(linked, "symbolic-ref", "--short", "HEAD") == "main"
+    assert git(clone, "branch", "--list", HEAD) == ""
+
+
+def test_branch_worktree_is_none_outside_a_repo(mp, tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    monkeypatch.chdir(tmp_path)
+    assert mp.branch_worktree("main") is None

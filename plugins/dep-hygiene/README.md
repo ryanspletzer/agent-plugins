@@ -20,6 +20,8 @@ the home repo (`~`) and every repo under `~/git` whose `origin` belongs to `ryan
 Pass `--current` to cover only the repo containing the working directory,
 which is the mode to use in a cloud session or on a machine without that layout.
 `--owner NAME` and `--git-root PATH` point the default scan somewhere else.
+A linked worktree under `~/git` is not scanned as a repo of its own;
+`--current` works inside one.
 
 The two Dependabot skills query GitHub for every repo the owner has;
 `--repo OWNER/NAME` limits them to one.
@@ -34,6 +36,7 @@ The two Dependabot skills query GitHub for every repo the owner has;
 ## Layout
 
 `lib/repo_discovery.py` is shared by the scripts, which import it by a path relative to their own file.
+`lib/checkout.py` records the checkout a script must return to, whether a branch or a detached HEAD.
 `lib/gh_rest.py` holds the REST fallbacks for a session that refuses GitHub's GraphQL API,
 as a Claude Code cloud session does.
 `refresh-uv-locks` and `merge-dependabot-prs` import their `check-` sibling the same way,

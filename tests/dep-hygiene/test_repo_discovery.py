@@ -95,6 +95,25 @@ def test_non_matching_no_origin_and_non_git_skipped(rd, root):
         assert skipped not in found
 
 
+def test_linked_worktree_is_not_a_repo(rd, root):
+    clone = root / "mine-ssh"
+    config = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+    config += ["-c", "commit.gpgsign=false"]
+    commit = ["commit", "-q", "--allow-empty", "-m", "chore: start"]
+    subprocess.run(["git", "-C", str(clone), *config, *commit], check=True)
+    subprocess.run(
+        ["git", "-C", str(clone), "worktree", "add", "-q", "--detach", str(root / "mine-linked")],
+        check=True,
+    )
+    assert (root / "mine-linked" / ".git").is_file()
+    assert rd.origin_owner(root / "mine-linked") == OWNER
+
+    assert "mine-linked" not in labels(rd.discover_repos(root, False, None, OWNER))
+    assert rd.discover_repos(root, False, {"mine-linked"}, OWNER) == []
+    linked = (root / "mine-linked").resolve()
+    assert rd.current_repo(linked) == [("mine-linked", linked)]
+
+
 def test_all_repos_when_owner_is_none(rd, root):
     found = labels(rd.discover_repos(root, False, None, None))
     assert found == ["mine-case", "mine-https", "mine-ssh", "no-origin", "not-github", "theirs"]
