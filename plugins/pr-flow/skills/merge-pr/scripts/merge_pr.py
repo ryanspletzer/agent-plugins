@@ -12,7 +12,8 @@ re-reading the PR from GitHub, and syncs the local clone when it is one.
 All decisions live in pure functions; ``gh`` and ``git`` calls live in thin
 wrappers. Where GitHub's GraphQL API is refused (Claude Code cloud sessions),
 the same steps run over the REST API through ``gh api``; queuing auto-merge
-has no REST equivalent and is reported BLOCKED there. Exactly one outcome
+has no REST equivalent and is reported BLOCKED there. A draft is BLOCKED
+unless ``--ready`` is passed, which marks it ready for review first. Exactly one outcome
 is reported: MERGED, QUEUED, WOULD_MERGE, WOULD_QUEUE, BLOCKED, or FAILED.
 Several targets are handled strictly in order; a real run stops at the
 first BLOCKED or FAILED one and reports the rest as NOT_ATTEMPTED.
@@ -51,6 +52,7 @@ EXIT_CODES = {
     "NOT_ATTEMPTED": 2,
 }
 STOPPING_OUTCOMES = {"BLOCKED", "FAILED"}
+DRAFT_REASON = "pull request is a draft"
 UNKNOWN_RETRIES = 3
 UNKNOWN_DELAY_SECONDS = 3
 # What the proxy of a Claude Code cloud session answers to any GraphQL call.
@@ -277,6 +279,28 @@ def read_repo_settings(repo: str) -> dict[str, Any]:
     return gh_json(["api", f"repos/{repo}"])
 
 
+def mark_ready(repo: str, number: int, url: str) -> None:
+    """Mark a draft pull request ready for review; raise GhError if that fails.
+
+    GitHub's own REST API cannot do this. The proxy of a Claude Code cloud
+    session adds the ``ccr/ready_for_review`` path for it.
+    """
+    if not rest_mode():
+        result = run_gh(["pr", "ready", url])
+        if result.returncode == 0:
+            return
+        if not note_graphql(result):
+            raise GhError(f"marking the pull request ready failed: {error_detail(result)}")
+    result = run_gh(build_rest_ready_argv(repo, number)[1:])
+    if result.returncode != 0:
+        raise GhError(f"marking the pull request ready failed: {error_detail(result)}")
+
+
+def error_detail(result: subprocess.CompletedProcess[str]) -> str:
+    """Return gh's stderr, or a stand-in when it printed none."""
+    return result.stderr.strip() or f"gh exited {result.returncode}"
+
+
 def run_merge(argv: list[str]) -> subprocess.CompletedProcess[str]:
     """Run the prepared merge command (``gh pr merge``, or the REST call)."""
     return run_gh(argv)
@@ -414,6 +438,11 @@ def parse_json_stream(text: str) -> list[Any]:
         values.append(value)
 
 
+def build_rest_ready_argv(repo: str, number: int) -> list[str]:
+    """Build the cloud-session proxy call that marks a draft ready for review."""
+    return ["gh", "api", "--method", "POST", f"repos/{repo}/pulls/{number}/ccr/ready_for_review"]
+
+
 def build_rest_merge_argv(repo: str, number: int, method: str, sha: str | None) -> list[str]:
     """Build the REST merge call; ``sha`` makes GitHub refuse a moved head."""
     argv = ["gh", "api", "--method", "PUT", f"repos/{repo}/pulls/{number}/merge"]
@@ -439,7 +468,7 @@ def readiness_reasons(pr: dict[str, Any], checks: list[dict[str, Any]], auto: bo
     if pr.get("state") != "OPEN":
         reasons.append(f"pull request is {pr.get('state')}, not OPEN")
     if pr.get("isDraft"):
-        reasons.append("pull request is a draft")
+        reasons.append(DRAFT_REASON)
     mergeable = pr.get("mergeable")
     if mergeable == "CONFLICTING":
         reasons.append("pull request has merge conflicts")
@@ -715,6 +744,19 @@ def prepare(args: argparse.Namespace, result: dict[str, Any]) -> dict[str, Any] 
         reasons.append(method_reason)
 
     pending = [] if args.auto else pending_check_names(checks)
+    if args.ready and pr.get("isDraft"):
+        others = [reason for reason in reasons if reason != DRAFT_REASON]
+        if others or (pending and args.no_wait):
+            result["notes"].append("left as a draft: not marking it ready while otherwise blocked")
+        elif args.dry_run:
+            reasons = others
+            result["notes"].append("draft; a real run would mark it ready for review first")
+        else:
+            mark_ready(repo, pr["number"], url)
+            result["notes"].append("marked ready for review")
+            pr, checks = evaluate(args, url)
+            reasons = readiness_reasons(pr, checks, args.auto)
+            pending = [] if args.auto else pending_check_names(checks)
     if pending:
         listed = ", ".join(pending)
         if args.no_wait:
@@ -853,6 +895,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--auto",
         action="store_true",
         help="Queue GitHub auto-merge instead of waiting for checks and reviews.",
+    )
+    parser.add_argument(
+        "--ready",
+        action="store_true",
+        help=(
+            "Mark a draft ready for review before merging, when nothing else blocks it. "
+            "Without this a draft is BLOCKED."
+        ),
     )
     parser.add_argument(
         "--method",

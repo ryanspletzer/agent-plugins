@@ -5,9 +5,9 @@ description: >-
   default, or the PR number, URL, or branch given as an argument. Checks
   readiness, merges with the method the repo's rules call for, verifies the
   merge, and syncs the local clone. With --auto, queues GitHub auto-merge
-  instead of waiting. Use only when the user explicitly asks to merge a
-  pull request.
-argument-hint: "[--auto] [--method M] [--dry-run] [--keep-branch] [pr-number | pr-url | branch ...]"
+  instead of waiting. With --ready, marks a draft ready for review first.
+  Use only when the user explicitly asks to merge a pull request.
+argument-hint: "[--auto] [--ready] [--method M] [--dry-run] [--keep-branch] [pr-number | pr-url | branch ...]"
 ---
 
 # Merge a pull request
@@ -32,7 +32,7 @@ the base directory your harness reports when it loads the skill.
 1. Run the script and report its output:
 
    ```bash
-   uv run --script scripts/merge_pr.py [--auto] [target ...]
+   uv run --script scripts/merge_pr.py [--auto] [--ready] [target ...]
    ```
 
    `target` is a PR number, URL, or branch;
@@ -40,6 +40,10 @@ the base directory your harness reports when it loads the skill.
    Several targets are merged one at a time, in the order given,
    and a real run stops at the first that is `BLOCKED` or `FAILED`.
    Pass `--auto` only when the user did, or asked for auto-merge in so many words.
+   Pass `--ready` only when the user did, or asked to bring the pull request out of draft.
+   It marks a draft ready for review, then merges it as usual;
+   a draft that is blocked for another reason is left a draft.
+   Never mark a pull request ready by hand instead.
    Run the script with `--help` for the other options.
 
 2. In someone else's repo, check the project's documented merge convention
@@ -71,7 +75,8 @@ Exit codes: `1` if any PR is `FAILED`; otherwise `2` if any is `BLOCKED` or `NOT
 
 The script never passes `--admin`, never retries with a different method,
 never squashes or rebase-merges in a repo Ryan owns,
-and never queues auto-merge unless `--auto` was passed.
+never queues auto-merge unless `--auto` was passed,
+and never marks a draft ready for review unless `--ready` was passed.
 It never changes a repo's "Allow auto-merge" setting
 and never force-pushes, rebases, or resets a branch.
 Local sync uses `git switch`, `git pull --ff-only`, and `git branch -d` only;
@@ -82,13 +87,14 @@ it never stashes or discards uncommitted changes.
 A Claude Code cloud session refuses GitHub's GraphQL API, which most `gh pr` commands use.
 The script notices the refusal and does the same steps over the REST API through `gh api`,
 and says so in a `note:` line.
-Three things differ there:
+Two things differ there:
 
 - `--auto` is `BLOCKED`, because queuing auto-merge exists only in GraphQL.
 - A required review that is missing is not known beforehand;
   GitHub refuses the merge and the outcome is `FAILED` with its message.
-- A draft is `BLOCKED` as usual, and marking it ready also exists only in GraphQL,
-  so tell the user to mark it ready on GitHub rather than offering to do it over REST.
+
+`--ready` works there too, through an endpoint the session's proxy adds
+(`POST repos/OWNER/NAME/pulls/N/ccr/ready_for_review`), which GitHub's own REST API does not have.
 
 ## Note
 

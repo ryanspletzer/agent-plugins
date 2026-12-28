@@ -104,6 +104,7 @@ def merge_args(args: argparse.Namespace, url: str) -> argparse.Namespace:
     return argparse.Namespace(
         target=url,
         auto=False,
+        ready=False,
         method="auto",
         dry_run=not args.apply,
         no_wait=args.no_wait,
