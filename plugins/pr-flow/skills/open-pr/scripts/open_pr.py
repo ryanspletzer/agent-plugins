@@ -7,7 +7,9 @@
 
 Only the files named on the command line are staged. From the default branch
 the script first creates ``--branch`` at the current HEAD; on any other branch
-it commits there and opens a pull request only when none is open yet. Without
+it commits there and opens a pull request only when none is open yet. With
+``--no-commit`` it makes no commit: it pushes the commits the current branch
+already has and opens the pull request, titled by ``--title``. Without
 ``--apply`` it is a dry run that changes nothing and prints the plan. All
 decisions live in pure functions; ``gh`` and ``git`` calls live in thin
 wrappers. Exactly one outcome is reported: OPENED, UPDATED, WOULD_OPEN,
@@ -39,10 +41,8 @@ COMMIT_TYPES = (
     "build",
     "revert",
 )
-TYPES_PATTERN = "|".join(COMMIT_TYPES)
-BRANCH_RE = re.compile(rf"(?:{TYPES_PATTERN})/[a-z0-9]+(?:-[a-z0-9]+)*")
+EXTRA_TYPE_RE = re.compile(r"[a-z][a-z0-9]*")
 GITHUB_REMOTE_OWNER_RE = re.compile(r"^(?:https://github\.com/|git@github\.com:)([^/\s]+)/")
-SUBJECT_RE = re.compile(rf"(?:{TYPES_PATTERN})(?:\([^()]+\))?!?: (\S.*)")
 MAX_SUBJECT = 72
 UNMERGED_CODES = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 OPERATION_HEADS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
@@ -132,8 +132,10 @@ def git_value(args: list[str], cwd: str | None = None) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def read_text_file(path: str) -> str | None:
-    """Return a file's text, or None when it cannot be read."""
+def read_text_file(path: str | None) -> str | None:
+    """Return a file's text, or None when it is not named or cannot be read."""
+    if path is None:
+        return None
     try:
         return Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
@@ -200,21 +202,29 @@ def commit_subject(message: str) -> str:
     return lines[0].strip() if lines else ""
 
 
-def branch_name_errors(branch: str) -> list[str]:
+def all_types(extra: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """Return the house commit types plus the ones a repo's own rules add."""
+    return tuple(dict.fromkeys((*COMMIT_TYPES, *extra)))
+
+
+def branch_name_errors(branch: str, extra: tuple[str, ...] = ()) -> list[str]:
     """Return why a branch name breaks the house rules."""
-    if BRANCH_RE.fullmatch(branch):
+    types = all_types(extra)
+    pattern = rf"(?:{'|'.join(map(re.escape, types))})/[a-z0-9]+(?:-[a-z0-9]+)*"
+    if re.fullmatch(pattern, branch):
         return []
-    return [f"branch {branch!r} is not TYPE/kebab-slug (TYPE: {', '.join(COMMIT_TYPES)})"]
+    return [f"branch {branch!r} is not TYPE/kebab-slug (TYPE: {', '.join(types)})"]
 
 
-def subject_errors(subject: str) -> list[str]:
-    """Return why a commit subject breaks the house rules."""
+def subject_errors(subject: str, extra: tuple[str, ...] = ()) -> list[str]:
+    """Return why a commit subject or pull request title breaks the house rules."""
     errors = []
-    match = SUBJECT_RE.fullmatch(subject)
+    types = all_types(extra)
+    pattern = rf"(?:{'|'.join(map(re.escape, types))})(?:\([^()]+\))?!?: (\S.*)"
+    match = re.fullmatch(pattern, subject)
     if not match:
         errors.append(
-            f"subject is not 'TYPE(scope)!: description' (TYPE: {', '.join(COMMIT_TYPES)}): "
-            f"{subject!r}"
+            f"subject is not 'TYPE(scope)!: description' (TYPE: {', '.join(types)}): {subject!r}"
         )
     elif match.group(1)[0].isupper():
         errors.append("subject description starts with an upper-case letter")
@@ -240,7 +250,10 @@ def target_branch(mode: str | None, current: str | None, requested: str | None) 
 def file_reasons(files: list[dict[str, Any]], status: dict[str, str]) -> list[str]:
     """Return every problem with the named files and the index."""
     if not files:
-        return ["no FILE given"]
+        return [
+            "no FILE given (to open a pull request for commits already made, "
+            "pass --no-commit and --title)"
+        ]
     reasons = []
     named = set()
     for entry in files:
@@ -260,16 +273,75 @@ def file_reasons(files: list[dict[str, Any]], status: dict[str, str]) -> list[st
     return reasons
 
 
-def evaluate(facts: dict[str, Any], requested: str | None, house: bool) -> list[str]:
-    """Return every reason nothing may be changed. ``facts`` is plain data."""
+def option_reasons(
+    no_commit: bool,
+    title: str | None,
+    message_file: str | None,
+    files: list[str],
+    extra_types: tuple[str, ...] = (),
+) -> list[str]:
+    """Return every reason the options given do not go together."""
+    reasons = []
+    if no_commit:
+        if files:
+            reasons.append("--no-commit takes no FILE: it pushes the commits already made")
+        if message_file is not None:
+            reasons.append("--message-file is not used with --no-commit: give the title in --title")
+        if not (title or "").strip():
+            reasons.append("--no-commit needs --title, the pull request title")
+    elif title is not None:
+        reasons.append("--title is only for --no-commit: the commit subject is the title")
+    reasons.extend(
+        f"--type {name!r} is not a lower-case word"
+        for name in extra_types
+        if not EXTRA_TYPE_RE.fullmatch(name)
+    )
+    return reasons
+
+
+def no_commit_reasons(facts: dict[str, Any], mode: str | None) -> list[str]:
+    """Return why the current branch's commits cannot be pushed as they are."""
+    current, default = facts["current"], facts["default"]
+    if mode == "A":
+        return [
+            f"on the default branch {default}: --no-commit needs a branch "
+            "that already holds the commits"
+        ]
+    if mode != "B":
+        return []
+    if facts["remote_diverged"]:
+        return [f"origin/{current} has commits that HEAD does not: merge them first"]
+    pushed = facts["remote_head"] is not None and facts["remote_head"] == facts["head"]
+    if facts["pr_url"] and pushed:
+        return [f"nothing to do: {facts['pr_url']} is open and origin/{current} is at HEAD"]
+    if not facts["pr_url"] and not facts["ahead"]:
+        return [f"{current} has no commits that are not on origin/{default}"]
+    return []
+
+
+def evaluate(
+    facts: dict[str, Any],
+    requested: str | None,
+    house: bool,
+    title: str | None = None,
+    extra_types: tuple[str, ...] = (),
+) -> list[str]:
+    """Return every reason nothing may be changed. ``facts`` is plain data.
+
+    A ``title`` means no commit is made: the branch's commits are pushed as they are.
+    """
+    no_commit = title is not None
     reasons = list(facts["errors"])
-    for label, key in (("message file", "message"), ("PR body file", "pr_body")):
+    checked = [("PR body file", "pr_body")]
+    if not no_commit:
+        checked.insert(0, ("message file", "message"))
+    for label, key in checked:
         if not (facts[key] or "").strip():
             reasons.append(f"the {label} is missing, unreadable, or empty")
 
     if not facts["in_work_tree"]:
         reasons.append("not inside a git work tree")
-        if not facts["files"]:
+        if not facts["files"] and not no_commit:
             reasons.append("no FILE given")
         return reasons
 
@@ -285,10 +357,15 @@ def evaluate(facts: dict[str, Any], requested: str | None, house: bool) -> list[
         )
     if facts["operation"]:
         reasons.append(f"an unfinished operation is in progress ({facts['operation']})")
-    reasons.extend(file_reasons(facts["files"], facts["status"]))
+    if not no_commit:
+        reasons.extend(file_reasons(facts["files"], facts["status"]))
 
     mode = choose_mode(current, default)
-    if mode == "A":
+    if no_commit:
+        reasons.extend(no_commit_reasons(facts, mode))
+    if mode == "A" and no_commit:
+        pass
+    elif mode == "A":
         if not requested:
             reasons.append(f"on the default branch {default}: --branch is required")
         elif not facts["branch_valid"]:
@@ -304,29 +381,35 @@ def evaluate(facts: dict[str, Any], requested: str | None, house: bool) -> list[
     if house and facts["owned"]:
         branch = target_branch(mode, current, requested)
         if branch:
-            reasons.extend(branch_name_errors(branch))
-        message = (facts["message"] or "").strip()
+            reasons.extend(branch_name_errors(branch, extra_types))
+        message = (title if no_commit else facts["message"] or "").strip()
         if message:
-            reasons.extend(subject_errors(commit_subject(message)))
+            reasons.extend(subject_errors(commit_subject(message), extra_types))
             lines = message.splitlines()
             if len(lines) > 1 and lines[1].strip():
                 reasons.append("the commit subject is not followed by a blank line")
     return reasons
 
 
-def build_notes(facts: dict[str, Any], mode: str | None, house: bool, draft: bool) -> list[str]:
+def build_notes(
+    facts: dict[str, Any], mode: str | None, house: bool, draft: bool, no_commit: bool = False
+) -> list[str]:
     """Return the informational notes for a run."""
     notes = []
     named = {entry["rel"] for entry in facts["files"]}
     left = sorted(path for path in facts["status"] if path not in named)
-    if left:
+    if left and no_commit:
+        notes.append(f"left uncommitted: {', '.join(left)}")
+    elif left:
         notes.append(f"left uncommitted (not named): {', '.join(left)}")
     if house and facts["in_work_tree"] and not facts["owned"]:
         notes.append("origin is not the owner's repo: house-rule format checks skipped")
     default = facts["default"]
     if mode == "A" and facts["behind"]:
         notes.append(f"HEAD is behind origin/{default}; branching from HEAD as it is")
-    if facts["ahead"]:
+    if facts["ahead"] and no_commit:
+        notes.append(f"the pull request carries {facts['ahead']} commit(s) not on origin/{default}")
+    elif facts["ahead"]:
         notes.append(
             f"the pull request also carries {facts['ahead']} earlier commit(s) "
             f"not on origin/{default}"
@@ -424,14 +507,16 @@ def build_commands(
     pr_exists: bool,
     base: str | None = None,
     rest: bool = False,
+    commit: bool = True,
 ) -> list[list[str]]:
     """Return the git and gh commands of a run, in order."""
     commands = []
-    if mode == "A":
-        commands.append(["git", "switch", "-c", branch])
-    if add:
-        commands.append(["git", "add", "--", *map(literal_pathspec, add)])
-    commands.append(["git", "commit", "-F", message_file])
+    if commit:
+        if mode == "A":
+            commands.append(["git", "switch", "-c", branch])
+        if add:
+            commands.append(["git", "add", "--", *map(literal_pathspec, add)])
+        commands.append(["git", "commit", "-F", message_file])
     commands.append(["git", "push", "-u", "origin", branch])
     if not pr_exists:
         commands.append(build_create_argv(repo_url, branch, subject, body_file, draft, base, rest))
@@ -461,6 +546,9 @@ def empty_facts() -> dict[str, Any]:
         "branch_remote": False,
         "behind": False,
         "ahead": 0,
+        "head": None,
+        "remote_head": None,
+        "remote_diverged": False,
         "pr_url": None,
         "message": None,
         "pr_body": None,
@@ -544,6 +632,9 @@ def gather_branches(args: argparse.Namespace, root: str, facts: dict[str, Any]) 
         exists = run_git(["show-ref", "--verify", "--quiet", local], root)
         facts["branch_local"] = exists.returncode == 0
         refs.append(local)
+    current_ref = f"refs/heads/{facts['current']}"
+    if mode == "B":
+        refs.append(current_ref)
 
     remote = run_git(["ls-remote", "origin", *refs], root)
     if remote.returncode != 0:
@@ -559,6 +650,12 @@ def gather_branches(args: argparse.Namespace, root: str, facts: dict[str, Any]) 
     facts["ahead"] = int(ahead or 0)
 
     if mode == "B":
+        facts["head"] = git_value(["rev-parse", "HEAD"], root)
+        facts["remote_head"] = shas.get(current_ref)
+        if facts["remote_head"] and facts["remote_head"] != facts["head"]:
+            # Also true when the remote commit was never fetched.
+            reached = run_git(["merge-base", "--is-ancestor", facts["remote_head"], "HEAD"], root)
+            facts["remote_diverged"] = reached.returncode != 0
         if rest_mode():
             slug = remote_repo(facts["repo_url"]) or ""
             head = f"{slug.split('/')[0]}:{facts['current']}"
@@ -632,7 +729,9 @@ def perform(plan: dict[str, Any], result: dict[str, Any]) -> None:
         if done.returncode != 0:
             result["outcome"] = "FAILED"
             result["error"] = f"{command_label(argv)}: {error_text(done)}"
-            if pushed:
+            if pushed and not plan.get("commit", True):
+                left = f"pushed to origin/{branch}; no pull request was opened"
+            elif pushed:
                 left = f"committed and pushed to origin/{branch}; no pull request was opened"
             elif committed:
                 left = f"the commit is on local branch {branch} (checked out) and was not pushed"
@@ -663,14 +762,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     house = not args.no_house_rules
     mode = choose_mode(facts["current"], facts["default"])
     branch = target_branch(mode, facts["current"], args.branch)
-    subject = commit_subject(facts["message"] or "")
+    no_commit = args.no_commit
+    extra_types = tuple(args.type)
+    title = (args.title or "") if no_commit else None
+    subject = commit_subject(title if no_commit else facts["message"] or "")
     result.update(
         branch=branch or args.branch,
         files=list(dict.fromkeys(entry["rel"] for entry in facts["files"])),
         subject=subject or None,
         pr_url=facts["pr_url"],
-        reasons=evaluate(facts, args.branch, house),
-        notes=build_notes(facts, mode, house, args.draft),
+        reasons=[
+            *option_reasons(no_commit, args.title, args.message_file, args.files, extra_types),
+            *evaluate(facts, args.branch, house, title, extra_types),
+        ],
+        notes=build_notes(facts, mode, house, args.draft, no_commit),
     )
     if rest_mode():
         result["notes"].insert(0, REST_NOTE)
@@ -685,20 +790,21 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         branch,
         add,
         subject,
-        os.path.abspath(args.message_file),
+        os.path.abspath(args.message_file or ""),
         os.path.abspath(args.pr_body_file),
         facts["repo_url"],
         args.draft,
         pr_exists,
         facts["default"],
         rest_mode(),
+        not no_commit,
     )
     result["commands"] = [shlex.join(argv) for argv in commands]
     if not args.apply:
         result["outcome"] = "WOULD_UPDATE" if pr_exists else "WOULD_OPEN"
         return result
 
-    signing = preflight_signing(facts["root"])
+    signing = None if no_commit else preflight_signing(facts["root"])
     if signing is not None:
         result["outcome"] = "BLOCKED"
         result["reasons"] = [f"commit signing is configured but failed: {signing}"]
@@ -712,6 +818,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "add": add,
         "commands": commands,
         "pr_exists": pr_exists,
+        "commit": not no_commit,
     }
     perform(plan, result)
     return result
@@ -728,7 +835,8 @@ def format_report(result: dict[str, Any]) -> str:
         lines.append(f"  {result['pr_url']}")
     if outcome != "BLOCKED":
         lines.append(f"  branch: {result['branch']}")
-        lines.append(f"  files: {', '.join(result['files'])}")
+        if result["files"]:
+            lines.append(f"  files: {', '.join(result['files'])}")
         lines.append(f"  subject: {result['subject']}")
     lines.extend(f"  blocked: {reason}" for reason in result["reasons"])
     lines.extend(f"  note: {note}" for note in result["notes"])
@@ -744,7 +852,10 @@ def format_report(result: dict[str, Any]) -> str:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
-        description="Commit named files, push them, and open a GitHub pull request.",
+        description=(
+            "Commit named files, push them, and open a GitHub pull request; "
+            "or, with --no-commit, push the commits already made and open it."
+        ),
         epilog="Exit codes: 0 done or dry run, 2 BLOCKED, 1 FAILED.",
     )
     parser.add_argument(
@@ -765,9 +876,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--message-file",
-        required=True,
         metavar="PATH",
-        help="Commit message: subject (also the PR title), blank line, body.",
+        help="Commit message: subject (also the PR title), blank line, body. "
+        "Required unless --no-commit.",
+    )
+    parser.add_argument(
+        "--no-commit",
+        action="store_true",
+        help="Make no commit: push the current branch's commits and open the pull request. "
+        "Takes --title instead of FILE and --message-file.",
+    )
+    parser.add_argument(
+        "--title",
+        metavar="TEXT",
+        help="Pull request title; only with --no-commit.",
     )
     parser.add_argument(
         "--pr-body-file",
@@ -780,6 +902,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--no-house-rules",
         action="store_true",
         help="Skip the branch name and commit subject format checks.",
+    )
+    parser.add_argument(
+        "--type",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="A commit type the repo's own rules add to the house list, such as 'post'; "
+        "repeat for more.",
     )
     parser.add_argument(
         "--owner",

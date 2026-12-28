@@ -6,7 +6,7 @@ and a script does every `git` and `gh` step.
 
 | Skill | What it does |
 | ----- | ------------ |
-| `open-pr` | Commits the files you name on a new or current branch, pushes, and opens a pull request |
+| `open-pr` | Commits the files you name on a new or current branch, or takes the commits already made, pushes, and opens a pull request |
 | `open-fleet-prs` | Runs one command in every local clone of your repos and opens a pull request in each repo it changed |
 | `check-pr` | Reports a pull request's checks and, for each failed one, the failed step and the log around the error |
 | `merge-pr` | Checks a pull request is ready, merges it with the method the repo allows, verifies, and syncs the local clone |
@@ -27,6 +27,7 @@ every skill falls back to the REST API through `gh api`;
 The scripts apply Ryan Spletzer's conventions in repos owned by `ryanspletzer`:
 Conventional Commit subjects, `<type>/<kebab-slug>` branches, and merge commits only.
 Pass `--owner NAME` to apply them to another owner's repos.
+Where a repo's own rules add commit types, `open-pr --type NAME` adds each to the list it checks.
 In any other repo `open-pr` skips the format checks and `merge-pr` uses the method the repo allows.
 `open-fleet-prs` and `merge-fleet-prs` visit only the owner's repos, under `~/git` unless `--git-root PATH` says otherwise.
 
