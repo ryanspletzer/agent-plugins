@@ -86,6 +86,8 @@ in other people's repos the project's conventions replace them (see Project rule
 - **Branches:** `<type>/<kebab-slug>`, cut from the default branch,
   where `<type>` is a Conventional Commit type (`feat`, never `feature`).
   Scripted recurring branches append a `-YYYYMMDD-HHMMSS` stamp.
+  When a session starts on a branch a tool assigned, such as `claude/...` in a cloud session,
+  rename it to this form before the first push.
 - **Commits:** Conventional Commits, `<type>(<optional scope>): <subject>`.
   The subject is imperative, lower case, has no trailing period, and is at most 72 characters.
   Types: `feat`, `fix`, `docs`, `chore`, `ci`, `test`, `refactor`, `perf`, `style`, `build`, `revert`.
