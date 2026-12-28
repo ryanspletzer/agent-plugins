@@ -430,7 +430,7 @@ def cloud(mp, monkeypatch):
     """A session whose gh refuses GraphQL and answers REST from a small table."""
     import json
 
-    state = {"pull": rest_pull(), "calls": [], "runs": [], "merge": Proc()}
+    state = {"pull": rest_pull(), "calls": [], "runs": [], "merge": Proc(), "ready": Proc()}
 
     def fake_gh(args):
         state["calls"].append(args)
@@ -443,6 +443,11 @@ def cloud(mp, monkeypatch):
             return state["merge"]
         if "DELETE" in args:
             return Proc()
+        if "POST" in args:
+            assert path.endswith("/pulls/7/ccr/ready_for_review")
+            if state["ready"].returncode == 0:
+                state["pull"].update(draft=False, mergeable_state="clean")
+            return state["ready"]
         if path.endswith("/pulls/7"):
             return Proc(stdout=json.dumps(state["pull"]))
         if "/pulls?head=" in path:
@@ -503,6 +508,71 @@ def test_rest_path_blocks_a_draft_without_merging(mp, cloud):
     assert result["outcome"] == "BLOCKED"
     assert result["blockers"] == ["pull request is a draft"]
     assert not [c for c in cloud["calls"] if "PUT" in c]
+
+
+def _draft(cloud):
+    cloud["pull"].update(draft=True, mergeable_state="draft")
+
+
+def _posts(cloud):
+    return [c for c in cloud["calls"] if "POST" in c]
+
+
+def test_ready_marks_a_draft_ready_then_merges(mp, cloud):
+    _draft(cloud)
+    result = _run(mp, "--ready", "7")
+    assert result["outcome"] == "MERGED"
+    assert "marked ready for review" in result["notes"]
+    writes = [c for c in cloud["calls"] if "POST" in c or "PUT" in c]
+    assert ["POST" in c for c in writes] == [True, False]
+    assert "repos/ryanspletzer/dotfiles/pulls/7/ccr/ready_for_review" in writes[0]
+
+
+def test_ready_leaves_a_ready_pull_request_alone(mp, cloud):
+    assert _run(mp, "--ready", "7")["outcome"] == "MERGED"
+    assert not _posts(cloud)
+
+
+def test_ready_dry_run_changes_nothing(mp, cloud):
+    _draft(cloud)
+    result = _run(mp, "--ready", "--dry-run", "7")
+    assert result["outcome"] == "WOULD_MERGE"
+    assert any("would mark it ready" in note for note in result["notes"])
+    assert not _posts(cloud)
+
+
+@pytest.mark.parametrize(
+    ("run", "extra"),
+    [
+        ({"name": "lint", "status": "completed", "conclusion": "failure"}, []),
+        ({"name": "slow", "status": "queued", "conclusion": None}, ["--no-wait"]),
+    ],
+)
+def test_ready_leaves_an_otherwise_blocked_draft_a_draft(mp, cloud, run, extra):
+    _draft(cloud)
+    cloud["runs"] = [run]
+    result = _run(mp, "--ready", *extra, "7")
+    assert result["outcome"] == "BLOCKED"
+    assert mp.DRAFT_REASON in result["blockers"]
+    assert any("left as a draft" in note for note in result["notes"])
+    assert not _posts(cloud)
+
+
+def test_ready_that_fails_is_failed_without_merging(mp, cloud):
+    _draft(cloud)
+    cloud["ready"] = Proc(1, stderr="gh: Not Found (HTTP 404)")
+    result = _run(mp, "--ready", "7")
+    assert result["outcome"] == "FAILED"
+    assert result["error"].endswith("gh: Not Found (HTTP 404)")
+    assert not [c for c in cloud["calls"] if "PUT" in c]
+
+
+def test_mark_ready_uses_gh_pr_ready_where_graphql_works(mp, monkeypatch):
+    calls = []
+    monkeypatch.setattr(mp, "_rest_only", False)
+    monkeypatch.setattr(mp, "run_gh", lambda args: calls.append(args) or Proc())
+    mp.mark_ready("ryanspletzer/dotfiles", 7, URL)
+    assert calls == [["pr", "ready", URL]]
 
 
 def test_rest_path_blocks_failed_and_pending_checks(mp, cloud):
