@@ -1,10 +1,10 @@
 ---
 name: open-pr
 description: >-
-  Commit named files with uncommitted changes on a new or current branch, push,
-  and open a GitHub pull request.
-  Use only when the user explicitly asks to commit and open a pull request.
-argument-hint: "[--draft] [--branch NAME] file ..."
+  Open a GitHub pull request: commit named files with uncommitted changes
+  on a new or current branch and push, or push a branch whose commits are already made.
+  Use only when the user explicitly asks to open a pull request, with or without a commit first.
+argument-hint: "[--draft] [--branch NAME] file ... | --no-commit"
 ---
 
 # Open a pull request
@@ -13,6 +13,7 @@ This skill is scripted and deterministic.
 The model must not drive git or run `gh pr create` itself.
 It writes the commit message and pull request body, names the files,
 and runs the script below.
+When the commits are already made, see "Commits already made".
 
 Companion to the `merge-pr` skill:
 this gets a change into a pull request, that lands it.
@@ -30,6 +31,11 @@ elsewhere follow that project's conventions.
 - Commit subject: `<type>(<optional scope>): <subject>`,
   imperative, lower case, no trailing period, at most 72 characters.
 - Commit body: says why, wrapped at 72.
+
+Where the repo's own rules add commit types, pass each one with `--type`,
+such as `--type post --type page`;
+the rest of the format is still checked.
+Pass `--no-house-rules` only where the repo replaces the format itself, and say so.
 
 ## Steps
 
@@ -72,6 +78,29 @@ elsewhere follow that project's conventions.
      Do not retry by hand.
 
 Exit codes: `0` for success or a dry run, `2` for `BLOCKED`, `1` for `FAILED`.
+
+## Commits already made
+
+When the work is committed and the user asks only for the pull request,
+pass `--no-commit` on the branch that holds the commits.
+The script makes no commit: it pushes the branch and opens the pull request.
+
+Write only the pull request body file, and give the title in `--title`,
+a Conventional Commit subject that covers the whole branch:
+
+```bash
+uv run --script scripts/open_pr.py \
+  --no-commit --title "TYPE: subject" --pr-body-file BODY
+```
+
+Steps 3 to 5 apply as they are, with these differences:
+
+- No `FILE`, `--message-file`, or `--branch` is given.
+- Uncommitted changes stay where they are, and a `note:` line lists them.
+- `UPDATED` means the commits were pushed to the branch's existing pull request.
+- It is `BLOCKED` on the default branch, when the branch has no commits the default branch lacks,
+  when origin's copy of the branch has commits the local one does not,
+  and when the pull request is open and already has every commit.
 
 ## Sessions without GraphQL
 

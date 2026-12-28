@@ -195,6 +195,142 @@ def test_notes(op, facts):
     assert any("2 earlier commit" in n for n in notes)
 
 
+def test_extra_types_extend_the_house_list(op):
+    extra = ("post", "page")
+    assert op.branch_name_errors("post/the-sacred-jedi-texts")
+    assert op.branch_name_errors("post/the-sacred-jedi-texts", extra) == []
+    assert op.subject_errors("post(draft): add headings", extra) == []
+    assert op.subject_errors("post: Add headings", extra)
+    assert op.branch_name_errors("feat/thing", extra) == []
+    assert "post" in op.branch_name_errors("draft/thing", extra)[0]
+    assert "post" in op.subject_errors("draft: thing", extra)[0]
+
+
+def test_extra_types_reach_evaluate(op, facts):
+    facts.update(current="post/a-post", message="post: add a post\n\nWhy.\n")
+    assert len(op.evaluate(facts, None, True)) == 2
+    assert op.evaluate(facts, None, True, None, ("post",)) == []
+
+
+@pytest.fixture
+def made(op, facts):
+    """Facts of a clean branch whose commits are made and were never pushed."""
+    facts.update(current="feat/thing", files=[], status={}, message=None, ahead=20, head="abc")
+    return facts
+
+
+def test_no_commit_is_ready_on_a_branch_with_commits(op, made):
+    assert op.evaluate(made, None, True, "feat: add thing") == []
+    made["status"] = {"other.txt": " M", "staged.txt": "M "}
+    assert op.evaluate(made, None, True, "feat: add thing") == []
+    made.update(pr_url=f"{URL}/pull/9", ahead=0, remote_head="old")
+    assert op.evaluate(made, None, True, "feat: add thing") == []
+
+
+@pytest.mark.parametrize(
+    ("overrides", "fragment"),
+    [
+        ({"current": "main"}, "already holds the commits"),
+        ({"ahead": 0}, "no commits that are not on origin/main"),
+        ({"remote_head": "def", "remote_diverged": True}, "merge them first"),
+        ({"pr_url": f"{URL}/pull/9", "remote_head": "abc"}, "nothing to do"),
+        ({"pr_body": None}, "PR body file"),
+        ({"operation": "MERGE_HEAD"}, "in progress"),
+        ({"is_fork": True}, "opened by hand"),
+    ],
+)
+def test_no_commit_blocks(op, made, overrides, fragment):
+    made.update(overrides)
+    reasons = op.evaluate(made, None, True, "feat: add thing")
+    assert len(reasons) == 1, reasons
+    assert fragment in reasons[0]
+
+
+def test_no_commit_checks_the_title_as_the_subject(op, made):
+    assert any("TYPE" in r for r in op.evaluate(made, None, True, "Add thing"))
+    assert op.evaluate(made, None, False, "Add thing") == []
+
+
+def test_option_reasons(op):
+    assert op.option_reasons(False, None, "m", ["a"]) == []
+    assert op.option_reasons(True, "feat: x", None, []) == []
+    reasons = op.option_reasons(True, " ", "m", ["a"])
+    assert [r.split()[0] for r in reasons] == ["--no-commit", "--message-file", "--no-commit"]
+    assert "only for --no-commit" in op.option_reasons(False, "feat: x", "m", ["a"])[0]
+    assert "lower-case" in op.option_reasons(False, None, "m", ["a"], ("post", "a|b"))[0]
+
+
+def test_no_commit_notes(op, made):
+    made["status"] = {"other.txt": " M"}
+    notes = op.build_notes(made, "B", True, False, True)
+    assert notes == [
+        "left uncommitted: other.txt",
+        "the pull request carries 20 commit(s) not on origin/main",
+    ]
+
+
+def test_no_commit_commands(op):
+    args = ("B", "feat/thing", [], "feat: add thing", "", "/b", URL, False)
+    opened = op.build_commands(*args, False, "main", False, False)
+    assert [c[:2] for c in opened] == [["git", "push"], ["gh", "pr"]]
+    assert op.build_commands(*args, True, "main", False, False) == [
+        ["git", "push", "-u", "origin", "feat/thing"]
+    ]
+
+
+def test_no_commit_run_plans_a_push_and_a_pull_request(op, made, monkeypatch, tmp_path):
+    body = tmp_path / "body.md"
+    body.write_text("What.\n")
+    made["pr_body"] = "What.\n"
+    monkeypatch.setattr(op, "_rest_only", False)
+    monkeypatch.setattr(op, "gather", lambda args: made)
+    argv = ["--no-commit", "--title", "post: publish it", "--pr-body-file", str(body)]
+    result = op.run(op.parse_args([*argv, "--type", "post"]))
+    assert result["outcome"] == "WOULD_OPEN"
+    assert result["subject"] == "post: publish it"
+    assert [c.split()[:2] for c in result["commands"]] == [["git", "push"], ["gh", "pr"]]
+    assert "files:" not in op.format_report(result)
+    blocked = op.run(op.parse_args(argv))
+    assert blocked["outcome"] == "BLOCKED"
+    assert "TYPE" in blocked["reasons"][0]
+    missing = op.run(op.parse_args(["--pr-body-file", str(body)]))
+    assert any("--no-commit" in r for r in missing["reasons"])
+
+
+def test_no_commit_failures_state_what_is_left(op, monkeypatch):
+    plan = make_plan(op, mode="B")
+    plan.update(commit=False, add=[], commands=plan["commands"][2:])
+    result, calls = perform(op, monkeypatch, plan, fail="push")
+    assert result["left_behind"] == "nothing was left behind"
+    assert calls == [["push", "-u", "origin", "feat/thing"]]
+    result, _ = perform(op, monkeypatch, plan, fail="pr")
+    assert result["left_behind"] == "pushed to origin/feat/thing; no pull request was opened"
+    result, _ = perform(op, monkeypatch, plan)
+    assert result["outcome"] == "OPENED"
+
+
+def test_branch_facts_of_a_pushed_branch(op, monkeypatch):
+    monkeypatch.setattr(op, "_rest_only", False)
+
+    def fake_git(args, cwd=None):
+        if args[0] == "ls-remote":
+            out = "aaa\trefs/heads/main\nold\trefs/heads/feat/thing\n"
+            return subprocess.CompletedProcess(args, 0, out, "")
+        if args[0] == "merge-base":
+            return subprocess.CompletedProcess(args, 1 if args[2] == "old" else 0, "", "")
+        return subprocess.CompletedProcess(args, 0, "3\n" if args[0] == "rev-list" else "new\n", "")
+
+    monkeypatch.setattr(op, "run_git", fake_git)
+    monkeypatch.setattr(
+        op, "run_gh", lambda args, cwd=None: subprocess.CompletedProcess(args, 0, "[]", "")
+    )
+    facts = op.empty_facts()
+    facts.update(current="feat/thing", default="main", repo_url=URL)
+    op.gather_branches(op.parse_args(["--no-commit", "--pr-body-file", "b"]), "/repo", facts)
+    assert (facts["head"], facts["remote_head"], facts["remote_diverged"]) == ("new", "old", True)
+    assert facts["ahead"] == 3
+
+
 def test_parse_status_and_ls_remote(op):
     assert op.parse_status(" M a b\0?? new\0D  gone\0") == {
         "a b": " M",
