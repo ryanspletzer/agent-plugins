@@ -128,6 +128,11 @@ Two rules apply everywhere:
 run a repo's lint, format, and test commands as its `AGENTS.md` names them,
 and never bypass the three-day dependency cool-down.
 
+Every repo Ryan owns has a `.vscode/extensions.json`.
+Create it when working in a repo that lacks one,
+and add the extension when the project gains a language, linter, formatter, or other tool.
+What it lists, and the base extensions every repo includes, are in the `repo-baseline` skill's standard files.
+
 ## Scripted work
 
 Prefer deterministic, scripted work over ad hoc or manual steps.
