@@ -13,4 +13,5 @@ node_modules/
 # Python tooling
 __pycache__/
 .pytest_cache/
+.hypothesis/
 .ruff_cache/

@@ -52,7 +52,7 @@ jobs:
           # Pinned so a new uv release cannot change behaviour unasked.
           version: "0.14.0"
           # Nothing to key a cache on: there is no lockfile or pyproject.toml,
-          # and the Makefile fetches only ruff and pytest.
+          # and the Makefile fetches only ruff, pytest, and hypothesis.
           enable-cache: false
 
       # The Makefile passes the dependency cool-down on every uv command.
