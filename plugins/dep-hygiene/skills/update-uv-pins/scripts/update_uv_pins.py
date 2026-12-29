@@ -35,6 +35,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
@@ -52,20 +53,20 @@ UV_IMAGE = "ghcr.io/astral-sh/uv:"
 UV_IMAGE_RE = re.compile(r"(ghcr\.io/astral-sh/uv:)(\d+\.\d+\.\d+)(?![\w.-]*@sha256:)")
 
 
-def run(cmd, **kwargs):
+def run(cmd: list[str], **kwargs: Any) -> str:
     """Run a command, return stdout, raise on failure."""
     result = subprocess.run(cmd, capture_output=True, text=True, check=True, **kwargs)
     return result.stdout
 
 
-def git(repo, *args):
+def git(repo: Path, *args: str) -> str:
     return run(["git", "-C", str(repo), *args]).strip()
 
 
 # --- Rewriting (line-based, comment/format-preserving) ----------------------
 
 
-def _old_tag(comment):
+def _old_tag(comment: str | None) -> str:
     """Pull the trailing '# vX.Y.Z' tag out of an old uses-line comment."""
     if not comment:
         return "?"
@@ -73,7 +74,7 @@ def _old_tag(comment):
     return m.group(1) if m else "?"
 
 
-def _clears_setup_uv(line):
+def _clears_setup_uv(line: str) -> bool:
     """True if this (non-uses) line ends a setup-uv step block."""
     if re.match(r"^\s*-\s", line):
         return True
@@ -82,7 +83,7 @@ def _clears_setup_uv(line):
     return "uses:" in line
 
 
-def rewrite(text, uv_version, action_sha, action_tag):
+def rewrite(text: str, uv_version: str, action_sha: str, action_tag: str) -> tuple[str, list[str]]:
     """Rewrite uv/setup-uv pins in workflow text.
 
     Returns (new_text, changes) where changes is a list of human-readable
@@ -147,7 +148,7 @@ def rewrite(text, uv_version, action_sha, action_tag):
 # --- Discovering target files ------------------------------------------------
 
 
-def _pinned_workflows(repo):
+def _pinned_workflows(repo: Path) -> list[Path]:
     """Workflow files under `repo` that reference setup-uv or UV_VERSION."""
     wf_dir = repo / ".github" / "workflows"
     if not wf_dir.is_dir():
@@ -158,13 +159,13 @@ def _pinned_workflows(repo):
     ]
 
 
-def _is_dockerfile(name):
+def _is_dockerfile(name: str) -> bool:
     """True for Dockerfile, Dockerfile.dev, api.Dockerfile, Containerfile."""
     base = name.rsplit("/", 1)[-1]
     return base.startswith(("Dockerfile", "Containerfile")) or base.endswith(".Dockerfile")
 
 
-def _pinned_dockerfiles(repo):
+def _pinned_dockerfiles(repo: Path) -> list[Path]:
     """Tracked Dockerfiles under `repo` that pull the uv image by version."""
     try:
         tracked = git(repo, "ls-files").splitlines()
@@ -184,12 +185,18 @@ def _pinned_dockerfiles(repo):
     return matched
 
 
-def home_first(repos):
+def home_first(repos: list[tuple[str, Path]]) -> list[tuple[str, Path]]:
     """Order (label, path) pairs with the home repo first, the rest as given."""
     return sorted(repos, key=lambda pair: pair[0] != "home")
 
 
-def discover_files(git_root, include_home, repo_filter=None, owner=None, current=False):
+def discover_files(
+    git_root: Path,
+    include_home: bool,
+    repo_filter: set[str] | None = None,
+    owner: str | None = None,
+    current: bool = False,
+) -> list[tuple[str, Path, list[Path]]]:
     """List (label, repo, [files]) for repos with uv/setup-uv pins.
 
     Repos come from the shared `select_repos`, so with an `owner` (and no
@@ -210,7 +217,7 @@ def discover_files(git_root, include_home, repo_filter=None, owner=None, current
 # --- Resolving latest versions -----------------------------------------------
 
 
-def resolve_latest():
+def resolve_latest() -> tuple[str, str, str]:
     """Return (uv_version, setup_uv_tag, setup_uv_sha) for the latest releases."""
     uv_tag = run(["gh", "api", "repos/astral-sh/uv/releases/latest", "--jq", ".tag_name"]).strip()
     uv_version = uv_tag[1:] if uv_tag.startswith("v") else uv_tag
@@ -250,7 +257,9 @@ def resolve_latest():
 # --- Git / PR -----------------------------------------------------------------
 
 
-def make_pr(label, repo, files, uv_version, action_sha, action_tag):
+def make_pr(
+    label: str, repo: Path, files: list[Path], uv_version: str, action_sha: str, action_tag: str
+) -> str | None:
     rel_paths = [str(f.relative_to(repo)) for f in files]
     if git(repo, "status", "--porcelain", "--", *rel_paths):
         print(f"skipping {label}: uncommitted changes in {', '.join(rel_paths)}")
@@ -309,7 +318,7 @@ def make_pr(label, repo, files, uv_version, action_sha, action_tag):
             git(repo, "switch", *previous)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--dry-run",

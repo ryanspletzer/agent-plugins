@@ -5,13 +5,21 @@ exercises planning, ruleset substitution, exceptions, blocking, and the rule
 that a dry run can never reach the mutating `execute`. No network.
 """
 
+from __future__ import annotations
+
 import argparse
 import importlib.util
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, Never
 
 import pytest
+
+if TYPE_CHECKING:
+    from apply_repo_baseline import Call, Plan
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "plugins/house-baseline/skills/repo-baseline/scripts"
@@ -20,7 +28,7 @@ OWNER = "ryanspletzer"
 
 
 @pytest.fixture(scope="module")
-def ab():
+def ab() -> ModuleType:
     sys.path.insert(0, str(SCRIPTS))
     spec = importlib.util.spec_from_file_location("apply_repo_baseline", SCRIPT)
     assert spec is not None
@@ -32,7 +40,7 @@ def ab():
 
 
 @pytest.fixture(scope="module")
-def assets(ab):
+def assets(ab: ModuleType) -> dict[str, dict[str, Any]]:
     load = ab.checker.load_asset
     return {
         "settings": load("repo-settings.json"),
@@ -41,7 +49,7 @@ def assets(ab):
     }
 
 
-def make_repo(assets, **overrides):
+def make_repo(assets: dict[str, dict[str, Any]], **overrides: object) -> dict[str, Any]:
     repo = {
         "name": "demo",
         "private": False,
@@ -58,7 +66,7 @@ def make_repo(assets, **overrides):
     return repo
 
 
-def make_state(ab, repo, **overrides):
+def make_state(ab: ModuleType, repo: dict[str, Any], **overrides: object) -> dict[str, Any]:
     tier = ab.tier_for(repo, False)
     state = {
         "workflows": False,
@@ -81,21 +89,29 @@ def make_state(ab, repo, **overrides):
     return state
 
 
-def do_plan(ab, assets, repo, state, checks=None):
+def do_plan(
+    ab: ModuleType,
+    assets: dict[str, dict[str, Any]],
+    repo: dict[str, Any],
+    state: dict[str, Any],
+    checks: list[str] | None = None,
+) -> Plan:
     return ab.plan(OWNER, repo, state, assets, state["terms"], checks or [])
 
 
-def commands(plan):
+def commands(plan: Plan) -> list[str]:
     return [c.command() for c in plan.calls]
 
 
-def test_in_sync_plans_nothing(ab, assets):
+def test_in_sync_plans_nothing(ab: ModuleType, assets: dict[str, dict[str, Any]]) -> None:
     repo = make_repo(assets)
     plan = do_plan(ab, assets, repo, make_state(ab, repo))
     assert plan.calls == []
 
 
-def test_settings_patch_carries_only_differing_keys(ab, assets):
+def test_settings_patch_carries_only_differing_keys(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     repo = make_repo(assets, allow_squash_merge=True, has_wiki=True)
     plan = do_plan(ab, assets, repo, make_state(ab, repo))
     assert commands(plan) == [
@@ -103,7 +119,7 @@ def test_settings_patch_carries_only_differing_keys(ab, assets):
     ]
 
 
-def test_light_tier_gets_settings_only(ab, assets):
+def test_light_tier_gets_settings_only(ab: ModuleType, assets: dict[str, dict[str, Any]]) -> None:
     repo = make_repo(assets, private=True, visibility="private", delete_branch_on_merge=False)
     state = make_state(ab, repo)
     assert state["tier"] == "light"
@@ -113,7 +129,9 @@ def test_light_tier_gets_settings_only(ab, assets):
     ]
 
 
-def test_public_security_calls_only_when_off(ab, assets):
+def test_public_security_calls_only_when_off(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     repo = make_repo(assets)
     repo["security_and_analysis"]["secret_scanning"] = {"status": "disabled"}
     state = make_state(ab, repo, vuln_alerts=False, pvr=False)
@@ -128,7 +146,9 @@ def test_public_security_calls_only_when_off(ab, assets):
     assert patch.body == {"security_and_analysis": {"secret_scanning": {"status": "enabled"}}}
 
 
-def test_all_security_features_off_uses_the_asset_file(ab, assets):
+def test_all_security_features_off_uses_the_asset_file(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     repo = make_repo(assets)
     repo["security_and_analysis"] = {
         k: {"status": "disabled"} for k in repo["security_and_analysis"]
@@ -139,7 +159,9 @@ def test_all_security_features_off_uses_the_asset_file(ab, assets):
     assert "repo-security-public.json" in cmds[0]
 
 
-def test_workflow_permissions_put_when_differing(ab, assets):
+def test_workflow_permissions_put_when_differing(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     repo = make_repo(assets)
     perms = {"default_workflow_permissions": "write", "can_approve_pull_request_reviews": True}
     cmds = commands(do_plan(ab, assets, repo, make_state(ab, repo, workflow_perms=perms)))
@@ -149,7 +171,9 @@ def test_workflow_permissions_put_when_differing(ab, assets):
     ]
 
 
-def test_private_gated_403_rulesets_notes_no_post(ab, assets):
+def test_private_gated_403_rulesets_notes_no_post(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     repo = make_repo(assets, private=True, visibility="private")
     rulesets = {"available": False, "exists": False, "others": [], "findings": []}
     perms = {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False}
@@ -161,7 +185,9 @@ def test_private_gated_403_rulesets_notes_no_post(ab, assets):
     assert any("not available on this plan" in n for n in plan.notes)
 
 
-def test_missing_protect_main_plans_post_with_note(ab, assets):
+def test_missing_protect_main_plans_post_with_note(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     repo = make_repo(assets)
     rulesets = {"available": True, "exists": False, "others": [], "findings": []}
     plan = do_plan(ab, assets, repo, make_state(ab, repo, rulesets=rulesets))
@@ -170,7 +196,9 @@ def test_missing_protect_main_plans_post_with_note(ab, assets):
     assert any("CI Summary" in n and "--check" in n for n in plan.notes)
 
 
-def test_existing_different_protect_main_plans_nothing(ab, assets):
+def test_existing_different_protect_main_plans_nothing(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     repo = make_repo(assets)
     findings = ["no active ruleset enforces required_signatures"]
     rulesets = {"available": True, "exists": True, "others": [], "findings": findings}
@@ -179,7 +207,9 @@ def test_existing_different_protect_main_plans_nothing(ab, assets):
     assert any("differs" in n and "by hand" in n for n in plan.notes)
 
 
-def test_other_ruleset_gets_fold_note_never_deleted(ab, assets):
+def test_other_ruleset_gets_fold_note_never_deleted(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     repo = make_repo(assets)
     rulesets = {"available": True, "exists": True, "others": ["main"], "findings": []}
     plan = do_plan(ab, assets, repo, make_state(ab, repo, rulesets=rulesets))
@@ -187,7 +217,9 @@ def test_other_ruleset_gets_fold_note_never_deleted(ab, assets):
     assert any("fold it into protect-main by hand" in n for n in plan.notes)
 
 
-def test_check_substitution_in_ruleset_body(ab, assets, tmp_path):
+def test_check_substitution_in_ruleset_body(
+    ab: ModuleType, assets: dict[str, dict[str, Any]], tmp_path: Path
+) -> None:
     repo = make_repo(assets)
     rulesets = {"available": True, "exists": False, "others": [], "findings": []}
     state = make_state(ab, repo, rulesets=rulesets)
@@ -209,7 +241,7 @@ def test_check_substitution_in_ruleset_body(ab, assets, tmp_path):
     ]
 
 
-def test_exception_term_skips_change(ab, assets):
+def test_exception_term_skips_change(ab: ModuleType, assets: dict[str, dict[str, Any]]) -> None:
     repo = make_repo(assets, allow_squash_merge=True, has_wiki=True)
     state = make_state(ab, repo, terms=["allow_squash_merge"])
     plan = do_plan(ab, assets, repo, state)
@@ -217,7 +249,9 @@ def test_exception_term_skips_change(ab, assets):
     assert any("excepted" in n and "allow_squash_merge" in n for n in plan.notes)
 
 
-def test_exception_term_skips_missing_ruleset(ab, assets):
+def test_exception_term_skips_missing_ruleset(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     repo = make_repo(assets)
     rulesets = {"available": True, "exists": False, "others": [], "findings": []}
     state = make_state(ab, repo, rulesets=rulesets, terms=["protect-main"])
@@ -227,13 +261,17 @@ def test_exception_term_skips_missing_ruleset(ab, assets):
 
 
 @pytest.mark.parametrize(("fork", "archived"), [(True, False), (False, True)])
-def test_fork_or_archived_is_blocked(ab, assets, fork, archived):
+def test_fork_or_archived_is_blocked(
+    ab: ModuleType, assets: dict[str, dict[str, Any]], fork: bool, archived: bool
+) -> None:
     assert ab.block_reason(make_repo(assets, fork=fork, archived=archived))
     assert ab.block_reason(None) == "repo not found"
     assert ab.block_reason(make_repo(assets)) is None
 
 
-def test_no_planned_command_contains_delete(ab, assets):
+def test_no_planned_command_contains_delete(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     repo = make_repo(
         assets, allow_squash_merge=True, allow_rebase_merge=True, delete_branch_on_merge=False
     )
@@ -253,21 +291,21 @@ def test_no_planned_command_contains_delete(ab, assets):
     assert all(ab.refuse_unsafe(c) is None for c in plan.calls)
 
 
-def test_refuse_unsafe_blocks_delete(ab):
+def test_refuse_unsafe_blocks_delete(ab: ModuleType) -> None:
     assert ab.refuse_unsafe(ab.Call(["api", "-X", "DELETE", "repos/o/r/rulesets/1"], "x"))
     assert ab.refuse_unsafe(ab.Call(["repo", "delete", "o/r"], "x"))
 
 
-def test_execute_stops_at_first_failure(ab, monkeypatch):
+def test_execute_stops_at_first_failure(ab: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = [ab.Call(["api", f"p{i}"], "x") for i in range(3)]
 
     class Done:
-        def __init__(self, rc, err=""):
+        def __init__(self, rc: int, err: str = "") -> None:
             self.returncode, self.stderr, self.stdout = rc, err, ""
 
     seen = []
 
-    def fake(call):
+    def fake(call: Call) -> Done:
         seen.append(call.args)
         return Done(1, "HTTP 422 nope") if call.args[1] == "p1" else Done(0)
 
@@ -278,7 +316,14 @@ def test_execute_stops_at_first_failure(ab, monkeypatch):
     assert len(seen) == 2
 
 
-def run_with(ab, monkeypatch, repo, state, apply, executor):
+def run_with(
+    ab: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: dict[str, Any],
+    state: dict[str, Any],
+    apply: bool,
+    executor: Callable[[list[Call]], bool],
+) -> dict[str, Any]:
     monkeypatch.setattr(ab, "read_state", lambda owner, name: {"repo": repo})
     monkeypatch.setattr(ab, "read_details", lambda owner, r: state)
     monkeypatch.setattr(ab, "execute", executor)
@@ -288,10 +333,12 @@ def run_with(ab, monkeypatch, repo, state, apply, executor):
     return ab.run(args)
 
 
-def test_dry_run_never_reaches_execute(ab, assets, monkeypatch):
+def test_dry_run_never_reaches_execute(
+    ab: ModuleType, assets: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     repo = make_repo(assets, has_wiki=True)
 
-    def boom(calls):
+    def boom(calls: list[Call]) -> Never:
         raise AssertionError("execute reached on a dry run")
 
     result = run_with(ab, monkeypatch, repo, make_state(ab, repo), False, boom)
@@ -299,10 +346,12 @@ def test_dry_run_never_reaches_execute(ab, assets, monkeypatch):
     assert result["calls"][0].status == "planned"
 
 
-def test_apply_runs_execute_and_points_at_checker(ab, assets, monkeypatch):
+def test_apply_runs_execute_and_points_at_checker(
+    ab: ModuleType, assets: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     repo = make_repo(assets, has_wiki=True)
 
-    def ok(calls):
+    def ok(calls: list[Call]) -> bool:
         for c in calls:
             c.status = "ok"
         return True
@@ -312,7 +361,9 @@ def test_apply_runs_execute_and_points_at_checker(ab, assets, monkeypatch):
     assert "check_repo_baseline.py --repo demo" in result["verify"]
 
 
-def test_in_sync_and_blocked_outcomes(ab, assets, monkeypatch):
+def test_in_sync_and_blocked_outcomes(
+    ab: ModuleType, assets: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     repo = make_repo(assets)
     result = run_with(ab, monkeypatch, repo, make_state(ab, repo), True, lambda c: True)
     assert result["outcome"] == "IN_SYNC"
@@ -328,24 +379,32 @@ PR_PATCH = (
 )
 
 
-def pr_plan(ab, assets, choice, **repo_overrides):
+def pr_plan(
+    ab: ModuleType, assets: dict[str, dict[str, Any]], choice: str | None, **repo_overrides: object
+) -> Plan:
     repo = make_repo(assets, **repo_overrides)
     state = make_state(ab, repo)
     return ab.plan(OWNER, repo, state, assets, state["terms"], [], choice)
 
 
-def test_pull_requests_omitted_plans_nothing(ab, assets):
+def test_pull_requests_omitted_plans_nothing(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     assert pr_plan(ab, assets, None, pull_request_creation_policy="all").calls == []
 
 
 @pytest.mark.parametrize("overrides", [{"pull_request_creation_policy": "all"}, {}])
-def test_pull_requests_collaborators_only_when_all_or_missing(ab, assets, overrides):
+def test_pull_requests_collaborators_only_when_all_or_missing(
+    ab: ModuleType, assets: dict[str, dict[str, Any]], overrides: dict[str, str]
+) -> None:
     plan = pr_plan(ab, assets, "collaborators-only", **overrides)
     assert commands(plan) == [PR_PATCH]
     assert plan.calls[0].purpose == "pull request creation policy"
 
 
-def test_pull_requests_already_collaborators_only_is_in_sync(ab, assets, monkeypatch):
+def test_pull_requests_already_collaborators_only_is_in_sync(
+    ab: ModuleType, assets: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     repo = make_repo(assets, pull_request_creation_policy="collaborators_only")
     state = make_state(ab, repo)
     assert ab.plan(OWNER, repo, state, assets, [], [], "collaborators-only").calls == []
@@ -362,14 +421,18 @@ def test_pull_requests_already_collaborators_only_is_in_sync(ab, assets, monkeyp
     assert ab.run(args)["outcome"] == "IN_SYNC"
 
 
-def test_pull_requests_all_when_collaborators_only(ab, assets):
+def test_pull_requests_all_when_collaborators_only(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     plan = pr_plan(ab, assets, "all", pull_request_creation_policy="collaborators_only")
     assert commands(plan) == [
         "gh api -X PATCH repos/ryanspletzer/demo -f pull_request_creation_policy=all"
     ]
 
 
-def test_pull_requests_patch_is_separate_from_settings_patch(ab, assets):
+def test_pull_requests_patch_is_separate_from_settings_patch(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
     plan = pr_plan(ab, assets, "collaborators-only", has_wiki=True)
     assert commands(plan) == [
         "gh api -X PATCH repos/ryanspletzer/demo -F has_wiki=false",

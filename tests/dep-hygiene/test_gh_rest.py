@@ -6,6 +6,7 @@ Loads the module by path and stubs subprocess. No git, gh, or network.
 import importlib.util
 import subprocess
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -17,7 +18,7 @@ URL = "https://github.com/ryanspletzer/dotfiles/pull/7"
 
 
 @pytest.fixture(scope="module")
-def rest():
+def rest() -> ModuleType:
     spec = importlib.util.spec_from_file_location("gh_rest", MODULE)
     assert spec is not None
     assert spec.loader is not None
@@ -26,7 +27,7 @@ def rest():
     return module
 
 
-def test_refusal_is_recognised(rest):
+def test_refusal_is_recognised(rest: ModuleType) -> None:
     assert rest.graphql_refused(REFUSAL)
     assert not rest.graphql_refused("HTTP 401: Bad credentials")
     assert not rest.graphql_refused(None)
@@ -36,20 +37,22 @@ def test_refusal_is_recognised(rest):
     "url",
     ["https://github.com/ryanspletzer/dotfiles.git", "git@github.com:ryanspletzer/dotfiles", PROXY],
 )
-def test_remote_repo(rest, url):
+def test_remote_repo(rest: ModuleType, url: str) -> None:
     assert rest.remote_repo(url) == "ryanspletzer/dotfiles"
 
 
-def test_pull_path(rest):
+def test_pull_path(rest: ModuleType) -> None:
     assert rest.pull_path(URL) == "repos/ryanspletzer/dotfiles/pulls/7"
     assert rest.pull_path("not a url") is None
 
 
-def stub(monkeypatch, rest, gh_create):
+def stub(
+    monkeypatch: pytest.MonkeyPatch, rest: ModuleType, gh_create: tuple[int, str]
+) -> list[list[str]]:
     """Stub subprocess.run; ``gh_create`` is (returncode, stderr) of gh pr create."""
     calls = []
 
-    def fake(cmd, **kwargs):
+    def fake(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         calls.append(cmd)
         if cmd[:3] == ["gh", "pr", "create"]:
             code, err = gh_create
@@ -64,13 +67,17 @@ def stub(monkeypatch, rest, gh_create):
     return calls
 
 
-def test_create_pr_uses_gh_pr_create_when_it_works(rest, monkeypatch):
+def test_create_pr_uses_gh_pr_create_when_it_works(
+    rest: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = stub(monkeypatch, rest, (0, ""))
     assert rest.create_pr(Path("/repo"), "chore/x", "main", "chore: x", "Body.") == URL
     assert len(calls) == 1
 
 
-def test_create_pr_falls_back_to_rest_on_the_refusal(rest, monkeypatch):
+def test_create_pr_falls_back_to_rest_on_the_refusal(
+    rest: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = stub(monkeypatch, rest, (1, REFUSAL))
     assert rest.create_pr(Path("/repo"), "chore/x", "main", "chore: x", "Body.") == URL
     assert calls[-1] == [
@@ -80,7 +87,7 @@ def test_create_pr_falls_back_to_rest_on_the_refusal(rest, monkeypatch):
     ]
 
 
-def test_create_pr_raises_other_failures(rest, monkeypatch):
+def test_create_pr_raises_other_failures(rest: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = stub(monkeypatch, rest, (1, "HTTP 401: Bad credentials"))
     with pytest.raises(subprocess.CalledProcessError):
         rest.create_pr(Path("/repo"), "chore/x", "main", "chore: x", "Body.")

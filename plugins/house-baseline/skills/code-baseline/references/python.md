@@ -42,16 +42,29 @@ Packaging and invocation rules (uv only, no bare `python`) live in the house rul
 - Ruff does both: `uv run ruff check .` and `uv run ruff format --check .`.
 - Do not add black, isort, or flake8; where they exist, replace them with ruff.
 - Start from `assets/ruff.toml`: line length 100, and the rule sets
-  `E`, `W`, `F`, `I`, `B`, `UP`, `S`, `SIM`, `C4`, `RUF`.
+  `E`, `W`, `F`, `I`, `B`, `UP`, `S`, `SIM`, `C4`, `RUF`, `ANN`.
 - Set `target-version` to the `requires-python` floor.
   `scripts/scaffold.py` places both this and the cool-down above.
 - Silence a rule with a per-file ignore or a `# noqa: CODE` that carries a reason, never a bare `# noqa`.
 
 ## Types
 
-- Packages and services are type-checked with mypy: `uv run mypy <package>`.
+- Every function signature is fully type-hinted: each parameter and the return type.
+  This covers all Python in a repo: packages, services, standalone scripts, hooks, and tests.
+  A test function returns `None`, and its fixture parameters carry the fixture's type
+  (`tmp_path: Path`, `monkeypatch: pytest.MonkeyPatch`, `capsys: pytest.CaptureFixture[str]`).
+- Ruff's `ANN` rule set enforces this through the lint command, so no repo needs a separate check for it.
+  `ANN401` is ignored: an explicit `Any` is allowed where the value really is dynamic,
+  such as parsed JSON or pass-through `**kwargs`.
+- Do not exempt a directory from `ANN`, tests included.
+  Silence a single signature with a `# noqa: ANN...` that carries a reason, the same as any other rule.
+- Ruff can add most missing return types itself:
+  `uv run ruff check --select ANN --fix --unsafe-fixes .`, then read the diff.
+  Parameter types are written by hand.
+- Packages and services are also type-checked with mypy: `uv run mypy <package>`.
+  Ruff checks that a hint is present; mypy checks that it is right.
 - New projects set `strict = true`; an existing project may tighten gradually.
-- Standalone scripts need type hints on function signatures but no mypy run.
+- Standalone scripts and tests need no mypy run.
 - Pass pydantic `Field` defaults by keyword (`default=`), so mypy sees them.
 
 ## Tests

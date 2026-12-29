@@ -9,6 +9,7 @@ import json
 import re
 import struct
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -47,26 +48,26 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_SKILL_LINES = 500
 
 
-def read(path: Path) -> dict:
+def read(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text())
 
 
-def entries(catalog: Path) -> dict[str, dict]:
+def entries(catalog: Path) -> dict[str, dict[str, Any]]:
     return {entry["name"]: entry for entry in read(catalog)["plugins"]}
 
 
-def manifest(name: str, tool_dir: str = "") -> dict:
+def manifest(name: str, tool_dir: str = "") -> dict[str, Any]:
     return read(PLUGINS / name / tool_dir / "plugin.json")
 
 
 @pytest.mark.parametrize("catalog", CATALOGS, ids=lambda p: p.parent.name)
-def test_catalog_lists_every_plugin_directory(catalog: Path):
+def test_catalog_lists_every_plugin_directory(catalog: Path) -> None:
     assert read(catalog)["name"] == MARKETPLACE
     assert sorted(entries(catalog)) == NAMES
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_catalog_entries_agree(name: str):
+def test_catalog_entries_agree(name: str) -> None:
     claude = entries(CLAUDE_CATALOG)[name]
     cursor = entries(CURSOR_CATALOG)[name]
     codex = entries(CODEX_CATALOG)[name]
@@ -89,7 +90,7 @@ def test_catalog_entries_agree(name: str):
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_portable_manifest_follows_agent_plugins(name: str):
+def test_portable_manifest_follows_agent_plugins(name: str) -> None:
     portable = manifest(name)
     assert portable["$schema"] == PORTABLE_SCHEMA
     assert set(portable) <= PORTABLE_FIELDS
@@ -102,7 +103,7 @@ def test_portable_manifest_follows_agent_plugins(name: str):
 
 @pytest.mark.parametrize("name", NAMES)
 @pytest.mark.parametrize("tool_dir", TOOL_DIRS)
-def test_tool_manifest_matches_portable_manifest(name: str, tool_dir: str):
+def test_tool_manifest_matches_portable_manifest(name: str, tool_dir: str) -> None:
     portable = manifest(name)
     tool = manifest(name, tool_dir)
     for field in SHARED_FIELDS:
@@ -110,7 +111,7 @@ def test_tool_manifest_matches_portable_manifest(name: str, tool_dir: str):
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_versions(name: str):
+def test_versions(name: str) -> None:
     # No version where the tool then tracks the commit; one where the validator wants it.
     assert "version" not in manifest(name)
     assert "version" not in manifest(name, ".claude-plugin")
@@ -121,7 +122,7 @@ def test_versions(name: str):
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_icon(name: str):
+def test_icon(name: str) -> None:
     assets = PLUGINS / name / "assets"
     # Agent Plugins reserves assets/ for the paths it defines.
     assert [p.name for p in assets.iterdir()] == ["icon.png"]
@@ -139,7 +140,7 @@ def test_icon(name: str):
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_readme_has_the_install_line(name: str):
+def test_readme_has_the_install_line(name: str) -> None:
     readme = (PLUGINS / name / "README.md").read_text()
     assert f"/plugin install {name}@{MARKETPLACE}" in readme
 
@@ -148,7 +149,7 @@ SKILLS = sorted(PLUGINS.glob("*/skills/*/SKILL.md"))
 
 
 @pytest.mark.parametrize("skill", SKILLS, ids=lambda p: f"{p.parents[2].name}:{p.parent.name}")
-def test_skill(skill: Path):
+def test_skill(skill: Path) -> None:
     text = skill.read_text()
     match = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
     assert match, "no frontmatter"
