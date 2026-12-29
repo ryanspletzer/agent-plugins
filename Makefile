@@ -4,6 +4,9 @@
 #   make lint    ruff check and format check
 #   make test    pytest suites under tests/
 #   make docs    markdownlint
+#   make audit   zizmor over the workflows and dependabot.yml
+#   make spell   typos
+#   make secrets betterleaks over the git history
 #   make validate      Claude Code's plugin validator
 #   make validate-agy  Antigravity's plugin validator (not in check: CI has no agy)
 
@@ -13,10 +16,14 @@ PYTEST = uv run --no-project --exclude-newer "3 days" --with pytest --with hypot
 RUFF = uvx --exclude-newer "3 days" ruff@0.17.6
 # Pinned for the same reason; .npmrc holds the cool-down that npx applies.
 CLAUDE = npx --yes @anthropic-ai/claude-code@2.1.353
+# Pinned like ruff; each is installed from PyPI under the cool-down.
+ZIZMOR = uvx --exclude-newer "3 days" zizmor@1.33.1
+TYPOS = uvx --exclude-newer "3 days" typos@1.53.0
+BETTERLEAKS = uvx --exclude-newer "3 days" --from betterleaks-cli@2.0.3 betterleaks
 
-.PHONY: check lint test docs validate validate-agy
+.PHONY: check lint test docs audit spell secrets validate validate-agy
 
-check: lint test docs validate
+check: lint test docs audit spell secrets validate
 
 lint:
 	$(RUFF) check .
@@ -28,6 +35,18 @@ test:
 
 docs:
 	npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules"
+
+# Config is .github/zizmor.yml.
+audit:
+	$(ZIZMOR) .github/
+
+# Config is .typos.toml.
+spell:
+	$(TYPOS)
+
+# Every commit, not the working tree: a tree scan also reads ignored files.
+secrets:
+	$(BETTERLEAKS) git . --redact --no-banner
 
 # A marketplace run does not open the listed plugins' skills, so each plugin
 # directory is validated too. Warnings pass: the missing version is deliberate.
