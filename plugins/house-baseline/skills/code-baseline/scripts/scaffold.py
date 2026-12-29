@@ -10,7 +10,7 @@ Does exactly two things for a Python project, and nothing else:
 1. Creates ``ruff.toml`` from ``assets/ruff.toml`` (with ``target-version`` set
    to the project's ``requires-python`` floor) when the project has no ruff
    configuration at all. An existing configuration is never overwritten or
-   merged.
+   merged; the plan notes any house rule set it does not select.
 2. Ensures ``pyproject.toml`` has ``[tool.uv]`` ``exclude-newer = "3 days"``,
    editing the text so comments and formatting survive. A different existing
    value is left alone and reported.
@@ -133,6 +133,28 @@ def existing_target_version(
     return None
 
 
+def selected_rule_sets(ruff_config: dict[str, Any]) -> set[str]:
+    """Every selector a ruff configuration names, in either table layout."""
+    selected: set[str] = set()
+    for table in (ruff_config, ruff_config.get("lint", {})):
+        for key in ("select", "extend-select"):
+            selected.update(table.get(key, []))
+    return selected
+
+
+def missing_rule_sets(
+    asset_text: str, ruff_tomls: dict[str, dict[str, Any]], pyproject: dict[str, Any]
+) -> list[str]:
+    """House rule sets that no existing ruff configuration selects, in the asset's order."""
+    selected: set[str] = set()
+    for parsed in [*ruff_tomls.values(), pyproject.get("tool", {}).get("ruff", {})]:
+        selected |= selected_rule_sets(parsed)
+    if "ALL" in selected:
+        return []
+    house = tomllib.loads(asset_text).get("lint", {}).get("select", [])
+    return [rule for rule in house if rule not in selected]
+
+
 def plan_ruff(
     asset_text: str,
     floor: str | None,
@@ -152,6 +174,13 @@ def plan_ruff(
         plan.notes.append(
             f'Existing ruff target-version "{current}" differs from the requires-python floor '
             f'"{target_version(floor)}".'
+        )
+    missing = missing_rule_sets(asset_text, ruff_tomls, pyproject)
+    if missing:
+        plan.notes.append(
+            "Existing ruff configuration does not select the house rule sets: "
+            + ", ".join(missing)
+            + "."
         )
     return plan
 

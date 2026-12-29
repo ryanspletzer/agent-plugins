@@ -57,6 +57,8 @@ For Python, `scripts/scaffold.py` places the ruff configuration and the uv cool-
 Run it without `--apply`, read the plan, then re-run with `--apply`:
 `uv run --script scripts/scaffold.py --lang python --path <repo>`.
 It never overwrites an existing ruff configuration or a different cool-down value.
+Where a ruff configuration exists, the plan notes each house rule set it does not select,
+such as `ANN` for type hints; add those by hand.
 
 ## Exceptions
 
