@@ -52,7 +52,8 @@ so the rules live in one place and reach every session that has this plugin.
 - `check_repo_baseline.py` is read-only.
 - `apply_repo_baseline.py` is a dry run unless `--apply` is passed,
   prints the exact `gh api` commands first, and changes or deletes an existing ruleset
-  only when `--fold-ruleset` names one to merge into `protect-main`.
+  only when `--fold-ruleset` names one to merge into `protect-main`
+  or `--replace-checks` sets the checks `protect-main` requires.
 - `scaffold.py` is a dry run unless `--apply` is passed and never overwrites existing configuration.
 
 ## Installation

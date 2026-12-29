@@ -15,8 +15,10 @@ mutating call is ``execute``, and the dry-run path never reaches it.
 It shares its helpers (gh wrappers, assets, tier logic, exception terms) with
 the sibling read-only checker ``check_repo_baseline.py``, so both agree on
 what counts as drift and on recorded exceptions. It modifies or deletes an
-existing ruleset only when asked (``--fold-ruleset NAME``), and then only to
-move that ruleset's rules into protect-main and delete the emptied duplicate.
+existing ruleset only when asked: ``--fold-ruleset NAME`` moves that ruleset's
+rules into protect-main and deletes the emptied duplicate, and
+``--replace-checks`` sets protect-main's required status checks to the
+``--check`` names.
 It changes the pull request creation policy only when asked
 (``--pull-requests``). Exactly one outcome is reported: IN_SYNC, WOULD_APPLY,
 APPLIED, BLOCKED, or FAILED.
@@ -436,6 +438,7 @@ def ruleset_calls(
     terms: list[str],
     notes: list[str],
     fold: str | None = None,
+    replace_checks: bool = False,
 ) -> list[Call]:
     """Plan the protect-main POST, or notes. Never modifies or deletes a ruleset."""
     if rulesets is None:
@@ -455,8 +458,11 @@ def ruleset_calls(
                 f"{RULESET_NAME} exists but differs from the baseline; "
                 "not changing it, change it by hand: " + "; ".join(live)
             )
-        if checks:
-            notes.append(f"--check ignored: {RULESET_NAME} already exists and is never modified")
+        if checks and not replace_checks:
+            notes.append(
+                f"--check ignored: {RULESET_NAME} already exists; "
+                "pass --replace-checks to set its required status checks"
+            )
     else:
         finding = f"no ruleset named {RULESET_NAME}"
         if is_excepted(finding, terms):
@@ -488,6 +494,59 @@ def ruleset_calls(
             f"fold it into {RULESET_NAME} with --fold-ruleset {shlex.quote(other)}"
         )
     return calls
+
+
+def replace_checks_calls(
+    owner: str,
+    name: str,
+    rulesets: dict[str, Any] | None,
+    checks: list[str],
+    notes: list[str],
+) -> list[Call]:
+    """Plan a PUT that sets protect-main's required status checks to ``checks``.
+
+    Every other rule and setting is sent back as it is. Nothing is planned
+    when the ruleset is missing, has no status check rule, or already
+    requires exactly these checks.
+    """
+    prefix = "--replace-checks: "
+    if not checks:
+        notes.append(prefix + "needs at least one --check CONTEXT; nothing changed")
+        return []
+    target = (rulesets or {}).get("protect_main")
+    if target is None:
+        notes.append(prefix + f"{RULESET_NAME} does not exist; --check sets a new ruleset's checks")
+        return []
+    rules = [rule_shape(rule) for rule in target.get("rules") or []]
+    status = next((r for r in rules if r["type"] == "required_status_checks"), None)
+    if status is None:
+        notes.append(prefix + f"{RULESET_NAME} has no required_status_checks rule; add it by hand")
+        return []
+    wanted = list(dict.fromkeys(checks))
+    have = [c.get("context") for c in status["parameters"].get("required_status_checks") or []]
+    if sorted(have) == sorted(wanted):
+        return []
+    status["parameters"] = {
+        **status["parameters"],
+        "required_status_checks": [{"context": c} for c in wanted],
+    }
+    body = {
+        "name": target["name"],
+        "target": target["target"],
+        "enforcement": target["enforcement"],
+        "conditions": target.get("conditions"),
+        "bypass_actors": target.get("bypass_actors") or [],
+        "rules": rules,
+    }
+    notes.append(prefix + "required checks were " + ", ".join(repr(c) for c in have))
+    path = f"repos/{owner}/{name}/rulesets/{target['id']}"
+    return [
+        Call(
+            ["api", "-X", "PUT", path, "--input", BODY_PLACEHOLDER],
+            f"set {RULESET_NAME} required status checks",
+            body=body,
+        )
+    ]
 
 
 def rule_shape(rule: dict[str, Any]) -> dict[str, Any]:
@@ -598,6 +657,7 @@ def plan(
     checks: list[str],
     pull_requests: str | None = None,
     fold: str | None = None,
+    replace_checks: bool = False,
 ) -> Plan:
     """Decide the calls needed to close the gaps; pure, no I/O.
 
@@ -624,8 +684,18 @@ def plan(
         if call:
             result.calls.append(call)
         result.calls += ruleset_calls(
-            owner, name, state.get("rulesets"), assets["ruleset"], checks, terms, notes, fold
+            owner,
+            name,
+            state.get("rulesets"),
+            assets["ruleset"],
+            checks,
+            terms,
+            notes,
+            fold,
+            replace_checks,
         )
+        if replace_checks:
+            result.calls += replace_checks_calls(owner, name, state.get("rulesets"), checks, notes)
         result.calls += fold_calls(owner, name, state.get("rulesets"), fold, notes)
     else:
         if checks:
@@ -749,6 +819,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         args.check or [],
         args.pull_requests,
         args.fold_ruleset,
+        args.replace_checks,
     )
     result["notes"] = planned.notes
     result["calls"] = planned.calls
@@ -841,6 +912,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Set who may open pull requests: all, or collaborators-only (closed and "
             "issues-only repos). Omitted: the policy is left alone."
+        ),
+    )
+    parser.add_argument(
+        "--replace-checks",
+        action="store_true",
+        help=(
+            "With --check: set an existing protect-main's required status checks to "
+            "exactly those names. Omitted: an existing ruleset's checks are left alone."
         ),
     )
     parser.add_argument(

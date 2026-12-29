@@ -348,6 +348,7 @@ def run_with(
         check=None,
         pull_requests=None,
         fold_ruleset=None,
+        replace_checks=False,
         apply=apply,
         json=False,
     )
@@ -437,6 +438,7 @@ def test_pull_requests_already_collaborators_only_is_in_sync(
         check=None,
         pull_requests="collaborators-only",
         fold_ruleset=None,
+        replace_checks=False,
         apply=False,
         json=False,
     )
@@ -605,3 +607,82 @@ def test_plan_without_fold_never_deletes_and_points_at_the_option(
     folded = ab.plan(OWNER, repo, state, assets, [], [], None, "main")
     assert [c.args[2] for c in folded.calls] == ["PUT", "DELETE"]
     assert not any("fold it into" in n for n in folded.notes)
+
+
+# --- --replace-checks --------------------------------------------------------
+
+
+def status_rule(*contexts: str) -> dict[str, Any]:
+    return {
+        "type": "required_status_checks",
+        "parameters": {
+            "strict_required_status_checks_policy": False,
+            "required_status_checks": [{"context": c, "integration_id": 15368} for c in contexts],
+        },
+    }
+
+
+def test_replace_checks_puts_only_the_new_names(ab: ModuleType) -> None:
+    target = ruleset(2, "protect-main", [*OLD_MAIN, PULL_REQUEST, status_rule("build", "analyze")])
+    notes: list[str] = []
+    rulesets = {"protect_main": target}
+    calls = ab.replace_checks_calls(OWNER, "demo", rulesets, ["CI Summary", "analyze"], notes)
+    assert [c.args[:4] for c in calls] == [
+        ["api", "-X", "PUT", "repos/ryanspletzer/demo/rulesets/2"]
+    ]
+    body = calls[0].body
+    assert body is not None
+    assert [r["type"] for r in body["rules"]] == [r["type"] for r in target["rules"]]
+    status = body["rules"][-1]["parameters"]
+    assert status["required_status_checks"] == [{"context": "CI Summary"}, {"context": "analyze"}]
+    assert status["strict_required_status_checks_policy"] is False
+    assert any("were 'build', 'analyze'" in n for n in notes)
+    # the planning input is left as it was read
+    assert target["rules"][-1] == status_rule("build", "analyze")
+
+
+def test_replace_checks_with_the_same_names_plans_nothing(ab: ModuleType) -> None:
+    target = ruleset(2, "protect-main", [status_rule("analyze", "CI Summary")])
+    notes: list[str] = []
+    rulesets = {"protect_main": target}
+    assert ab.replace_checks_calls(OWNER, "demo", rulesets, ["CI Summary", "analyze"], notes) == []
+    assert notes == []
+
+
+@pytest.mark.parametrize(
+    ("rulesets", "checks", "reason"),
+    [
+        (
+            {"protect_main": ruleset(2, "protect-main", [status_rule("a")])},
+            [],
+            "needs at least one",
+        ),
+        ({"protect_main": None}, ["CI Summary"], "does not exist"),
+        (None, ["CI Summary"], "does not exist"),
+        ({"protect_main": ruleset(2, "protect-main", OLD_MAIN)}, ["CI Summary"], "by hand"),
+    ],
+)
+def test_replace_checks_that_cannot_apply_says_why(
+    ab: ModuleType, rulesets: dict[str, Any] | None, checks: list[str], reason: str
+) -> None:
+    notes: list[str] = []
+    assert ab.replace_checks_calls(OWNER, "demo", rulesets, checks, notes) == []
+    assert any(reason in n for n in notes)
+
+
+def test_check_without_replace_leaves_an_existing_ruleset_alone(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    target = ruleset(2, "protect-main", [status_rule("build")])
+    rulesets = {
+        **fold_state(ruleset(1, "main", OLD_MAIN), target),
+        "others": [],
+        "other_details": {},
+    }
+    state = make_state(ab, repo, rulesets=rulesets)
+    plain = do_plan(ab, assets, repo, state, checks=["CI Summary"])
+    assert plain.calls == []
+    assert any("pass --replace-checks" in n for n in plain.notes)
+    replaced = ab.plan(OWNER, repo, state, assets, [], ["CI Summary"], None, None, True)
+    assert [c.args[2] for c in replaced.calls] == ["PUT"]
