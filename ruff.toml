@@ -16,6 +16,11 @@ select = [
     "C4",  # flake8-comprehensions
     "RUF", # ruff-specific rules
     "ANN", # flake8-annotations: every function signature is fully type-hinted
+    "DTZ", # flake8-datetimez: no naive datetimes
+    "PTH", # flake8-use-pathlib
+    "PERF", # perflint: needless work in loops
+    "PLE", # pylint errors
+    "PLW", # pylint warnings
 ]
 ignore = [
     # Every script here exists to run git, gh, or uv from PATH with

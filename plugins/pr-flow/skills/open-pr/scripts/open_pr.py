@@ -74,7 +74,7 @@ EXIT_CODES = {
 def run_command(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
     """Run a command and return the process; a missing program is exit 127."""
     try:
-        return subprocess.run(argv, capture_output=True, text=True, **kwargs)
+        return subprocess.run(argv, capture_output=True, text=True, check=False, **kwargs)
     except OSError as exc:
         return subprocess.CompletedProcess(argv, 127, "", f"failed to run {argv[0]}: {exc}")
 
@@ -96,7 +96,7 @@ def rest_mode() -> bool:
 
 def note_graphql(result: subprocess.CompletedProcess[str]) -> bool:
     """Switch to REST if this gh call was refused for using GraphQL."""
-    global _rest_only
+    global _rest_only  # noqa: PLW0603 - process-wide REST switch
     if result.returncode != 0 and GRAPHQL_REFUSED.lower() in result.stderr.lower():
         _rest_only = True
     return _rest_only
@@ -148,14 +148,15 @@ def resolve_file(given: str, root: str) -> dict[str, Any]:
     Symlinks in the parent directories are resolved, but not the file itself:
     a tracked symlink is its own file.
     """
-    absolute = os.path.abspath(given)
-    real = os.path.join(os.path.realpath(os.path.dirname(absolute)), os.path.basename(absolute))
+    absolute = Path(os.path.abspath(given))  # noqa: PTH100 - collapses "..", absolute() does not
+    real = str(Path(os.path.realpath(absolute.parent)) / absolute.name)
     rel = os.path.relpath(real, os.path.realpath(root))
     return {
         "given": given,
         "rel": rel,
         "outside": rel == ".." or rel.startswith(f"..{os.sep}"),
-        "is_dir": os.path.isdir(real) and not os.path.islink(real),
+        # os.path returns False where Path would raise, e.g. on permission denied.
+        "is_dir": os.path.isdir(real) and not os.path.islink(real),  # noqa: PTH112, PTH114
     }
 
 
@@ -790,8 +791,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         branch,
         add,
         subject,
-        os.path.abspath(args.message_file or ""),
-        os.path.abspath(args.pr_body_file),
+        os.path.abspath(args.message_file or ""),  # noqa: PTH100 - collapses ".."
+        os.path.abspath(args.pr_body_file),  # noqa: PTH100 - collapses ".."
         facts["repo_url"],
         args.draft,
         pr_exists,

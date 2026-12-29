@@ -736,7 +736,7 @@ def refuse_unsafe(call: Call) -> str | None:
 
 def run_call(call: Call) -> subprocess.CompletedProcess[str]:
     """Run one planned call through gh."""
-    return subprocess.run(["gh", *call.args], capture_output=True, text=True)
+    return subprocess.run(["gh", *call.args], capture_output=True, text=True, check=False)
 
 
 def execute(calls: list[Call]) -> bool:
@@ -858,8 +858,7 @@ def format_report(result: dict[str, Any], applying: bool) -> str:
     if result["tier"]:
         lines.append(f"tier: {result['tier']}")
     lines.append(f"outcome: {result['outcome']}")
-    for reason in result["blockers"]:
-        lines.append(f"blocked: {reason}")
+    lines.extend(f"blocked: {reason}" for reason in result["blockers"])
     marks = {"ok": "ok", "FAILED": "FAILED", "not-attempted": "not attempted"}
     for call in result["calls"]:
         prefix = f"[{marks[call.status]}] " if applying and call.status in marks else ""

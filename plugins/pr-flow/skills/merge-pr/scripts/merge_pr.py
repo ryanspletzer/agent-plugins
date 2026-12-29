@@ -78,12 +78,12 @@ class GhError(Exception):
 
 def run_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
     """Run a ``gh`` command and return the completed process."""
-    return subprocess.run(["gh", *args], capture_output=True, text=True)
+    return subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
 
 
 def run_git(args: list[str]) -> subprocess.CompletedProcess[str]:
     """Run a ``git`` command in the current directory and return the process."""
-    return subprocess.run(["git", *args], capture_output=True, text=True)
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
 
 
 def gh_json(args: list[str]) -> Any:
@@ -101,7 +101,7 @@ def rest_mode() -> bool:
 
 def note_graphql(result: subprocess.CompletedProcess[str]) -> bool:
     """Switch to REST if this gh call was refused for using GraphQL."""
-    global _rest_only
+    global _rest_only  # noqa: PLW0603 - process-wide REST switch
     if result.returncode != 0 and graphql_refused(result.stderr):
         _rest_only = True
     return _rest_only
@@ -268,6 +268,7 @@ def watch_checks(url: str, timeout: int) -> int | None:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=timeout,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return None
@@ -413,15 +414,15 @@ def checks_from_rest(
                 "workflow": "",
             }
         )
-    for status in statuses:
-        checks.append(
-            {
-                "name": status["context"],
-                "bucket": rest_bucket(status.get("state")),
-                "link": status.get("target_url") or "",
-                "workflow": "",
-            }
-        )
+    checks.extend(
+        {
+            "name": status["context"],
+            "bucket": rest_bucket(status.get("state")),
+            "link": status.get("target_url") or "",
+            "workflow": "",
+        }
+        for status in statuses
+    )
     return checks
 
 
@@ -893,12 +894,10 @@ def format_report(result: dict[str, Any]) -> str:
     lines.append(line)
     if outcome == "QUEUED":
         lines.append("  queued for auto-merge, NOT yet merged")
-        for wait in result["waiting_on"] or ["GitHub's merge requirements"]:
-            lines.append(f"  waiting on: {wait}")
-    for reason in result["blockers"]:
-        lines.append(f"  blocked: {reason}")
-    for note in result["notes"]:
-        lines.append(f"  note: {note}")
+        waits = result["waiting_on"] or ["GitHub's merge requirements"]
+        lines.extend(f"  waiting on: {wait}" for wait in waits)
+    lines.extend(f"  blocked: {reason}" for reason in result["blockers"])
+    lines.extend(f"  note: {note}" for note in result["notes"])
     if result["command"] and outcome in ("WOULD_MERGE", "WOULD_QUEUE"):
         lines.append(f"  would run: {result['command']}")
     if result["error"]:

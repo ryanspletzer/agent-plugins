@@ -97,9 +97,8 @@ def render(
     lines = []
     for line in template.splitlines():
         if line.startswith(SCOPE_PREFIX):
-            if scopes:
-                line = f"{SCOPE_PREFIX} optional area{separator} {lead} {listed}"
-            lines.append(line)
+            scoped = f"{SCOPE_PREFIX} optional area{separator} {lead} {listed}"
+            lines.append(scoped if scopes else line)
             if more:
                 lines.append(f"# Which type and scope fits which change: {more}")
             continue
@@ -127,7 +126,11 @@ def read_subjects(repo_dir: Path) -> list[str] | None:
     A repo with no commits yet has no subjects.
     """
     inside = subprocess.run(
-        ["git", "rev-parse", "--is-inside-work-tree"], cwd=repo_dir, capture_output=True, text=True
+        ["git", "rev-parse", "--is-inside-work-tree"],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if inside.returncode != 0:
         return None
@@ -136,6 +139,7 @@ def read_subjects(repo_dir: Path) -> list[str] | None:
         cwd=repo_dir,
         capture_output=True,
         text=True,
+        check=False,
     )
     return log.stdout.splitlines() if log.returncode == 0 else []
 

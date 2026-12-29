@@ -40,7 +40,7 @@ REPO_METHOD_FIELDS = {
 
 def run_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
     """Run a ``gh`` command and return the completed process."""
-    return subprocess.run(["gh", *args], capture_output=True, text=True)
+    return subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
 
 
 def allowed_merge_methods(repo: str) -> list[str]:

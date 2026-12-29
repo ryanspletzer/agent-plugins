@@ -433,8 +433,8 @@ def _command_text(line: str) -> str | None:
 
 def _segments(text: str) -> list[str]:
     out = []
-    for seg in SEGMENT_SPLIT_RE.split(text):
-        seg = ENV_ASSIGN_RE.sub("", seg.strip())
+    for part in SEGMENT_SPLIT_RE.split(text):
+        seg = ENV_ASSIGN_RE.sub("", part.strip())
         if seg:
             out.append(seg)
     return out
@@ -444,10 +444,10 @@ def _package_name(segment: str) -> str | None:
     """First non-flag token after the command, with a trailing @version stripped."""
     tokens = segment.split()
     start = 2 if tokens and tokens[0] == "bun" else 1
-    for tok in tokens[start:]:
-        if tok.startswith("-"):
+    for raw in tokens[start:]:
+        if raw.startswith("-"):
             continue
-        tok = tok.strip("\"'")
+        tok = raw.strip("\"'")
         if tok.startswith("@"):
             at = tok.find("@", 1)
             return tok if at == -1 else tok[:at]
@@ -631,6 +631,7 @@ def tracked_files(repo_path: Path) -> list[str] | None:
         ["git", "-C", str(repo_path), "ls-files", "-z"],
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode != 0:
         return None

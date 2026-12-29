@@ -77,7 +77,7 @@ def exit_code(result: dict[str, Any]) -> int:
 
 def run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     """Run a git command in a clone and return the completed process."""
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
 
 
 def discover(git_root: Path) -> dict[str, Path]:

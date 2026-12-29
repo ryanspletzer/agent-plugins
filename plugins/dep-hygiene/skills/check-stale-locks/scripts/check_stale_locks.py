@@ -178,6 +178,7 @@ def _find_tracked_uv_locks(repo_path: Path) -> list[Path]:
         ["git", "-C", str(repo_path), "ls-files", "-z", "--", "uv.lock", "*/uv.lock"],
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode != 0:
         return []
@@ -402,6 +403,7 @@ def run_uv_dry_run(project_dir: Path, timeout: int) -> tuple[list[str], str | No
             text=True,
             env=env,
             timeout=timeout,
+            check=False,
         )
     except subprocess.TimeoutExpired as exc:
         stderr = exc.stderr or ""

@@ -21,6 +21,7 @@ def origin_owner(repo_path: Path) -> str | None:
         ["git", "-C", str(repo_path), "remote", "get-url", "origin"],
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode != 0:
         return None
@@ -83,6 +84,7 @@ def current_repo(start: Path) -> list[tuple[str, Path]]:
         ["git", "-C", str(start), "rev-parse", "--show-toplevel"],
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode != 0 or not result.stdout.strip():
         return []

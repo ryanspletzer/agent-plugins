@@ -6,7 +6,7 @@ import os
 import re
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # noqa: PTH100, PTH120 - keep abspath
 from _utils import simple_commands, strip_quoted_content
 
 PYTHON = re.compile(r"python3?(?:\.\d+)?")
