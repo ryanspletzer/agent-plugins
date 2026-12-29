@@ -92,10 +92,10 @@ def run_gh(args: list[str]) -> str | None:
     later call just yields None on failure, since a single unresolved
     version shouldn't stop the whole scan.
     """
-    global _FIRST_GH_CALL_DONE
+    global _FIRST_GH_CALL_DONE  # noqa: PLW0603 - process-wide first-call flag
     is_first_call = not _FIRST_GH_CALL_DONE
     try:
-        result = subprocess.run(["gh", *args], capture_output=True, text=True)
+        result = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
     except FileNotFoundError:
         if is_first_call:
             print("error: `gh` CLI not found on PATH", file=sys.stderr)
@@ -197,8 +197,8 @@ class ReleaseResolver:
     def _pick_highest_tag(tags_out: str) -> str | None:
         """Pick the highest version among tags matching ^[vV]?\\d+(\\.\\d+)*$."""
         candidates: list[tuple[tuple[int, ...], str]] = []
-        for line in tags_out.splitlines():
-            line = line.strip()
+        for raw_line in tags_out.splitlines():
+            line = raw_line.strip()
             if not line:
                 continue
             if not re.match(r"^[vV]?\d+(\.\d+)*$", line):
@@ -804,7 +804,7 @@ def main() -> None:
 
     resolver = ReleaseResolver()
     uv_resolver_cache: dict[str, str | None] = {}
-    today = datetime.date.today()
+    today = datetime.datetime.now().astimezone().date()
 
     findings: list[dict[str, Any]] = []
     for repo_label, repo_path in repos:

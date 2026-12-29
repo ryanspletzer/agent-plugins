@@ -9,7 +9,6 @@ network or a real clone.
 
 import argparse
 import importlib.util
-import os
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -166,13 +165,13 @@ def world(fleet: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         return "someone-else" if "/theirs/" in url else OWNER
 
     def read_pr(target: str) -> tuple[dict[str, Any] | None, str]:
-        name = Path(os.getcwd()).name
+        name = Path.cwd().name
         state["read"].append((name, target))
         found = state["pulls"][name]
         return (None, found) if isinstance(found, str) else (found, "")
 
     def run_merge(args: argparse.Namespace) -> dict[str, Any]:
-        name = Path(os.getcwd()).name
+        name = Path.cwd().name
         state["merged"].append((name, args.target, args.dry_run))
         result = fleet.merge_pr.new_result()
         result.update(
@@ -212,7 +211,7 @@ def test_dry_run_plans_every_owned_repo_and_merges_nothing(
 def test_apply_merges_each_pull_request_from_its_own_clone(
     fleet: ModuleType, world: dict[str, Any]
 ) -> None:
-    before = os.getcwd()
+    before = Path.cwd()
     _, repos = run(fleet, world, "--apply")
     assert [repos[name]["outcome"] for name in ("alpha", "beta", "gamma")] == ["MERGED"] * 3
     assert world["merged"] == [
@@ -220,7 +219,7 @@ def test_apply_merges_each_pull_request_from_its_own_clone(
         for name in ("alpha", "beta", "gamma")
     ]
     assert world["read"] == [(name, BRANCH) for name in ("alpha", "beta", "gamma")]
-    assert os.getcwd() == before
+    assert Path.cwd() == before
 
 
 def test_a_repo_of_another_owner_is_skipped_without_asking_github(

@@ -323,7 +323,7 @@ def process_repo(name: str, path: Path, ctx: dict[str, Any]) -> dict[str, Any]:
         fail(record, facts["error"])
         return record
 
-    worktree = os.path.join(ctx["scratch"], name)
+    worktree = str(Path(ctx["scratch"]) / name)
     added = open_pr.run_git(["worktree", "add", "--detach", worktree, facts["base"]], root)
     if added.returncode != 0:
         fail(record, f"git worktree add: {open_pr.error_text(added)}")
@@ -376,8 +376,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "owner": args.owner,
         "branch": args.branch,
         "subject": result["subject"],
-        "message_file": os.path.abspath(args.message_file),
-        "body_file": os.path.abspath(args.pr_body_file),
+        "message_file": os.path.abspath(args.message_file),  # noqa: PTH100 - collapses ".."
+        "body_file": os.path.abspath(args.pr_body_file),  # noqa: PTH100 - collapses ".."
         "command": args.command,
         "timeout": args.timeout,
         "apply": args.apply,

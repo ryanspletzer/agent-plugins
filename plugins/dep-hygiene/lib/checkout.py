@@ -24,6 +24,7 @@ def saved_checkout(repo: Path) -> list[str]:
         ["git", "-C", str(repo), "symbolic-ref", "--quiet", "--short", "HEAD"],
         capture_output=True,
         text=True,
+        check=False,
     )
     if branch.returncode == 0 and branch.stdout.strip():
         return [branch.stdout.strip()]

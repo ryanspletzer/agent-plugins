@@ -135,9 +135,11 @@ def rewrite(text: str, uv_version: str, action_sha: str, action_tag: str) -> tup
                 continue
 
         if UV_IMAGE in line and not line.lstrip().startswith("#"):
-            for m in UV_IMAGE_RE.finditer(line):
-                if m.group(2) != uv_version:
-                    changes.append(f"uv image {m.group(2)} -> {uv_version}")
+            changes.extend(
+                f"uv image {m.group(2)} -> {uv_version}"
+                for m in UV_IMAGE_RE.finditer(line)
+                if m.group(2) != uv_version
+            )
             line = UV_IMAGE_RE.sub(rf"\g<1>{uv_version}", line)
 
         new_lines.append(line + ending)
@@ -285,7 +287,7 @@ def make_pr(
         base_ref = "origin/main"
     base = base_ref.split("/", 1)[1] if base_ref.startswith("origin/") else base_ref
 
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
     branch = f"chore/update-uv-pins-{stamp}"
     git(repo, "switch", "-c", branch, f"origin/{base}")
 

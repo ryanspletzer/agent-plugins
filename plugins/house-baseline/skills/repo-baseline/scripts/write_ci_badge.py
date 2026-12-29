@@ -100,7 +100,11 @@ def insert_badge(readme: str, badge: str) -> str | None:
 def read_origin(repo_dir: Path) -> str | None:
     """Return the ``origin`` remote's URL, or None outside a repo or without one."""
     result = subprocess.run(
-        ["git", "remote", "get-url", "origin"], cwd=repo_dir, capture_output=True, text=True
+        ["git", "remote", "get-url", "origin"],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     return result.stdout.strip() if result.returncode == 0 else None
 

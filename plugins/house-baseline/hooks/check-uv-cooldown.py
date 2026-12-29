@@ -14,7 +14,7 @@ import os
 import sys
 from typing import NoReturn
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # noqa: PTH100, PTH120 - keep abspath
 from _utils import simple_commands, strip_quoted_content
 
 data = json.load(sys.stdin)
@@ -35,16 +35,16 @@ def project_sets_cooldown(start: object) -> bool:
     if not isinstance(start, str) or not start:
         return False
     try:
-        path = os.path.abspath(start)
+        path = os.path.abspath(start)  # noqa: PTH100 - collapses ".."
         while True:
             for name in ("pyproject.toml", "uv.toml"):
                 try:
-                    with open(os.path.join(path, name), encoding="utf-8") as f:
+                    with open(os.path.join(path, name), encoding="utf-8") as f:  # noqa: PTH118, PTH123 - str walk
                         if "exclude-newer" in f.read():
                             return True
                 except (OSError, ValueError):
                     pass
-            parent = os.path.dirname(path)
+            parent = os.path.dirname(path)  # noqa: PTH120 - str walk
             if parent == path:
                 return False
             path = parent

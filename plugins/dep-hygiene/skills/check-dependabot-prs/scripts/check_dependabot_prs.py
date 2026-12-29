@@ -182,11 +182,11 @@ def run_gh_graphql(extra_args: list[str]) -> dict[str, Any]:
 
     Raises `GraphQLRefusedError` in a session that refuses GraphQL.
     """
-    global _rest_only
+    global _rest_only  # noqa: PLW0603 - process-wide REST switch
     if _rest_only:
         raise GraphQLRefusedError
     command = ["gh", "api", "graphql", *extra_args]
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         if gh_rest.graphql_refused(result.stderr):
             _rest_only = True
@@ -214,6 +214,7 @@ def run_gh_rest(path: str, jq: str | None = None) -> dict[str, Any] | None:
         ["gh", "api", path, *(["--jq", jq] if jq else [])],
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode != 0:
         if "HTTP 404" in result.stderr:
@@ -458,7 +459,7 @@ def rest_search_dependabot_prs(owner: str) -> list[dict[str, Any]]:
     command = ["gh", "api", "--paginate", "--method", "GET", "search/issues"]
     command += ["-f", f"q={query}", "-F", "per_page=100"]
     command += ["--jq", '.items[] | "\\(.repository_url) \\(.number)"']
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         print(result.stderr, file=sys.stderr, end="")
         sys.exit(1)

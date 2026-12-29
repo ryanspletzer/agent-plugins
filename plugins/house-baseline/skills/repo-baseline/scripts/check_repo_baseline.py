@@ -96,7 +96,7 @@ class GhError(Exception):
 def run_gh(args: list[str]) -> str:
     """Run `gh` with args and return stdout; raise GhError on failure."""
     try:
-        result = subprocess.run(["gh", *args], capture_output=True, text=True)
+        result = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
     except FileNotFoundError:
         print("error: `gh` CLI not found on PATH", file=sys.stderr)
         sys.exit(2)
@@ -240,9 +240,11 @@ def check_rulesets(
     ]
     rules = [rule for d in active for rule in d.get("rules") or []]
     present = {rule.get("type") for rule in rules}
-    for rule in template["rules"]:
-        if rule["type"] not in present:
-            msgs.append(f"no active ruleset enforces {rule['type']}")
+    msgs.extend(
+        f"no active ruleset enforces {rule['type']}"
+        for rule in template["rules"]
+        if rule["type"] not in present
+    )
 
     want_methods = next(
         r["parameters"]["allowed_merge_methods"]
@@ -405,9 +407,11 @@ def check_contribution_policy(repo: dict[str, Any], blobs: dict[str, str]) -> li
         or repo.get("has_pull_requests") is False
     )
     if has_workflow or restricted:
-        for path in sorted(blobs):
-            if path.rsplit("/", 1)[-1].lower().startswith("contributing"):
-                msgs.append(f"{path} present, but the repo is closed to outside contributions")
+        msgs.extend(
+            f"{path} present, but the repo is closed to outside contributions"
+            for path in sorted(blobs)
+            if path.rsplit("/", 1)[-1].lower().startswith("contributing")
+        )
     if has_workflow:
         try:
             want = git_blob_sha((ASSETS_DIR / CLOSE_WORKFLOW_ASSET).read_bytes())
