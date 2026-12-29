@@ -87,15 +87,18 @@ def rewrite(text: str, uv_version: str, action_sha: str, action_tag: str) -> tup
     """Rewrite uv/setup-uv pins in workflow text.
 
     Returns (new_text, changes) where changes is a list of human-readable
-    strings describing what changed.
+    strings describing what changed. Every character outside a rewritten
+    pin is kept, line endings included.
     """
-    trailing_newline = text.endswith("\n")
-    lines = text.splitlines()
     new_lines = []
     changes = []
     in_setup_uv = False
 
-    for line in lines:
+    # Split on "\n" alone: str.splitlines also breaks on form feeds and other
+    # separators, and joining again would turn each of those into a newline.
+    for raw_line in text.split("\n"):
+        ending = "\r" if raw_line.endswith("\r") else ""
+        line = raw_line.removesuffix("\r")
         m = ACTION_USES_RE.match(line)
         if m:
             prefix, ref, comment = m.group(1), m.group(2), m.group(3)
@@ -106,7 +109,7 @@ def rewrite(text: str, uv_version: str, action_sha: str, action_tag: str) -> tup
                 )
                 line = new_line
             in_setup_uv = True
-            new_lines.append(line)
+            new_lines.append(line + ending)
             continue
 
         if in_setup_uv and line.strip() and _clears_setup_uv(line):
@@ -118,7 +121,7 @@ def rewrite(text: str, uv_version: str, action_sha: str, action_tag: str) -> tup
             if ver != uv_version:
                 changes.append(f"uv {ver} -> {uv_version}")
                 line = f"{prefix}{uv_version}{suffix}"
-            new_lines.append(line)
+            new_lines.append(line + ending)
             continue
 
         if in_setup_uv:
@@ -128,7 +131,7 @@ def rewrite(text: str, uv_version: str, action_sha: str, action_tag: str) -> tup
                 if ver != uv_version:
                     changes.append(f"uv {ver} -> {uv_version}")
                     line = f"{prefix}{uv_version}{suffix}"
-                new_lines.append(line)
+                new_lines.append(line + ending)
                 continue
 
         if UV_IMAGE in line and not line.lstrip().startswith("#"):
@@ -137,12 +140,21 @@ def rewrite(text: str, uv_version: str, action_sha: str, action_tag: str) -> tup
                     changes.append(f"uv image {m.group(2)} -> {uv_version}")
             line = UV_IMAGE_RE.sub(rf"\g<1>{uv_version}", line)
 
-        new_lines.append(line)
+        new_lines.append(line + ending)
 
-    new_text = "\n".join(new_lines)
-    if trailing_newline:
-        new_text += "\n"
-    return new_text, list(dict.fromkeys(changes))
+    return "\n".join(new_lines), list(dict.fromkeys(changes))
+
+
+def read_exact(path: Path) -> str:
+    """Read a file without translating its line endings."""
+    with path.open(newline="") as handle:
+        return handle.read()
+
+
+def write_exact(path: Path, text: str) -> None:
+    """Write a file without translating its line endings."""
+    with path.open("w", newline="") as handle:
+        handle.write(text)
 
 
 # --- Discovering target files ------------------------------------------------
@@ -280,7 +292,7 @@ def make_pr(
     try:
         changed = {}
         for f in files:
-            new_text, changes = rewrite(f.read_text(), uv_version, action_sha, action_tag)
+            new_text, changes = rewrite(read_exact(f), uv_version, action_sha, action_tag)
             if changes:
                 changed[f] = (new_text, changes)
 
@@ -291,7 +303,7 @@ def make_pr(
             return None
 
         for f, (new_text, _) in changed.items():
-            f.write_text(new_text)
+            write_exact(f, new_text)
 
         git(repo, "add", *[str(f.relative_to(repo)) for f in changed])
 
@@ -378,7 +390,7 @@ def main() -> None:
         print(f"\n{label}:")
         changed = {}
         for f in files:
-            _new_text, changes = rewrite(f.read_text(), uv_version, action_sha, action_tag)
+            _new_text, changes = rewrite(read_exact(f), uv_version, action_sha, action_tag)
             if changes:
                 changed[f] = changes
 
