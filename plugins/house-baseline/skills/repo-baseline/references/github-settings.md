@@ -67,6 +67,10 @@ One ruleset named `protect-main`, defined in `assets/protect-main.ruleset.json`.
 The template requires a single check named `CI Summary`;
 replace the list with the repo's real check names when the repo has no aggregate job
 (see `ci-and-releases.md`).
+To change the checks an existing `protect-main` requires,
+run `apply_repo_baseline.py --replace-checks --check NAME` (repeatable);
+it sets the list to exactly those names and leaves every other rule as it is.
+Add or rename the job on `main` first: a required check that no workflow reports blocks every merge.
 Use rulesets, never classic branch protection.
 Private repos are carved out while the account is on GitHub Free:
 the API answers 403 for rulesets there, so the repo keeps the rest of the gated tier without one.
