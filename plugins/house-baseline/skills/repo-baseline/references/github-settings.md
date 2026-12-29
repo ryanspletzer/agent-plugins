@@ -89,18 +89,26 @@ Public repos, with values in `assets/repo-security-public.json`:
 - Secret scanning and push protection are on.
 - Dependabot alerts and Dependabot security updates are on.
 - Private vulnerability reporting is on.
+- CodeQL code scanning is on where GitHub detects a language it can analyze, other than `actions`
+  (zizmor already covers workflows).
+  Use default setup, which needs no workflow file and follows the repo's languages as they change.
+  A repo that needs a custom build or query suite carries a workflow using `github/codeql-action` instead;
+  the checker accepts either.
 
 Gated repos, public or private:
 
 - The default `GITHUB_TOKEN` permission is read-only.
 - Actions cannot create or approve pull requests.
-- Secrets live in repo or environment secrets, never in the tree;
-  a history secret scan in CI is encouraged where the repo holds config.
+- Secrets live in repo or environment secrets, never in the tree.
+  CI scans the git history for them with betterleaks; see `ci-and-releases.md`.
+  GitHub's own secret scanning matches known provider formats only and is not offered on private repos here,
+  so it does not replace that job.
 
 ```bash
 gh api -X PATCH "repos/OWNER/REPO" --input assets/repo-security-public.json
 gh api -X PUT "repos/OWNER/REPO/vulnerability-alerts"
 gh api -X PUT "repos/OWNER/REPO/private-vulnerability-reporting"
+gh api -X PATCH "repos/OWNER/REPO/code-scanning/default-setup" -f state=configured
 gh api -X PUT "repos/OWNER/REPO/actions/permissions/workflow" \
   -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
 ```

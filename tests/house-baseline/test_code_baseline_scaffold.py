@@ -101,14 +101,17 @@ def test_existing_ruff_config_missing_house_rule_sets_noted(sc: ModuleType, tmp_
     (tmp_path / "ruff.toml").write_text('[lint]\nselect = ["E", "F"]\nextend-select = ["I"]\n')
     result = go(sc, project(tmp_path))
     note = next(n for n in result["notes"] if "does not select" in n)
-    assert note.endswith("W, B, UP, S, SIM, C4, RUF, ANN.")
+    assert note.endswith("W, B, UP, S, SIM, C4, RUF, ANN, DTZ, PTH, PERF, PLE, PLW.")
 
 
 @pytest.mark.parametrize(
     "ruff_table",
     [
         '[tool.ruff.lint]\nselect = ["ALL"]\n',
-        '[tool.ruff]\nselect = ["E", "W", "F", "I", "B", "UP", "S", "SIM", "C4", "RUF", "ANN"]\n',
+        (
+            '[tool.ruff]\nselect = ["E", "W", "F", "I", "B", "UP", "S", "SIM", "C4", "RUF"]\n'
+            'extend-select = ["ANN", "DTZ", "PTH", "PERF", "PLE", "PLW"]\n'
+        ),
     ],
 )
 def test_existing_ruff_config_with_house_rule_sets_not_noted(

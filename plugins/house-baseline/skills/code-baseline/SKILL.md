@@ -1,7 +1,7 @@
 ---
 name: code-baseline
 description: >-
-  House rules per language: Python, TypeScript, shell, PowerShell, C#, YAML.
+  House rules per language: Python, TypeScript, shell, PowerShell, C#, YAML, Dockerfiles.
   Use when starting a project, adding tooling or CI checks, or writing scripts in one of them.
 ---
 
@@ -23,6 +23,7 @@ the base directory your harness reports when it loads the skill.
 | PowerShell | `references/powershell.md` |
 | C# | `references/csharp.md` |
 | YAML | `references/yaml.md` |
+| Dockerfiles | `references/docker.md` |
 | Dependency cool-down, any language | `references/cooldown.md` |
 
 Lua and Ruby have no house rules; follow the file's existing style.
@@ -45,7 +46,15 @@ Lua and Ruby have no house rules; follow the file's existing style.
   `references/cooldown.md` has the settings, the CI rules, and the audit command.
   Never bypass it to pick up a release sooner;
   if a fix is urgent, say so and let Ryan decide.
-- **Audit dependencies in CI** where the ecosystem has a tool for it (`pip-audit` for Python).
+- **Audit dependencies in CI** with the ecosystem's own tool, against the committed lockfile:
+  `pip-audit` for Python, `bun audit` for Bun,
+  and `dotnet list package --vulnerable --include-transitive` for NuGet.
+- **Silence a finding where it occurs, with the reason.**
+  Every checker here has an inline form (`# noqa: CODE`, `# ty: ignore[rule]`, `# zizmor: ignore[audit]`,
+  `# hadolint ignore=CODE`, `# shellcheck disable=CODE`); use it with a comment saying why.
+  Never drop a check, lower its threshold, or exclude a directory to get a green run.
+- **Checks that apply to every repo** (spelling, the secret scan, the workflow audit)
+  are in `references/ci-and-releases.md` of the `repo-baseline` skill.
 
 ## Adopting the baseline in an existing repo
 

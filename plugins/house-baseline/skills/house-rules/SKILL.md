@@ -120,16 +120,21 @@ in other people's repos the project's conventions replace them (see Project rule
 - **GitHub Actions:** pin every action to a full commit SHA with a trailing version comment,
   set top-level `permissions: contents: read`,
   and set `persist-credentials: false` on checkout.
+  A workflow passes actionlint and zizmor before it is pushed.
+- **Secrets:** never commit one, in code, config, docs, or a test fixture that a real service would accept.
+  Where a secret was committed, say so and stop: it has to be revoked, and removing the line does not do that.
 - **Repo setup:** when creating a repo, or changing repo settings, rulesets, standard files,
   CI layout, or releases, follow the `repo-baseline` skill.
 
 ## Code
 
-Language and tooling house rules (Python, TypeScript, shell, PowerShell, C#, YAML)
+Language and tooling house rules (Python, TypeScript, shell, PowerShell, C#, YAML, Dockerfiles)
 live in the `code-baseline` skill;
 follow it when starting a project, adding tooling or CI checks, or writing scripts.
-Two rules apply everywhere:
+Three rules apply everywhere:
 run a repo's lint, format, and test commands as its `AGENTS.md` names them,
+silence a checker's finding only where it occurs and with the reason,
+never by dropping the check or excluding the file,
 and never bypass the three-day dependency cool-down.
 
 Every repo Ryan owns has a `.vscode/extensions.json`.

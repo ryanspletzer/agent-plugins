@@ -40,9 +40,17 @@ Packaging and invocation rules (uv only, no bare `python`) live in the house rul
 ## Lint and format
 
 - Ruff does both: `uv run ruff check .` and `uv run ruff format --check .`.
-- Do not add black, isort, or flake8; where they exist, replace them with ruff.
+- Do not add black, isort, flake8, or bandit; where they exist, replace them with ruff.
+  Ruff's `S` rule set is bandit's checks, run by the lint command the repo already has.
 - Start from `assets/ruff.toml`: line length 100, and the rule sets
-  `E`, `W`, `F`, `I`, `B`, `UP`, `S`, `SIM`, `C4`, `RUF`, `ANN`.
+  `E`, `W`, `F`, `I`, `B`, `UP`, `S`, `SIM`, `C4`, `RUF`, `ANN`, `DTZ`, `PTH`, `PERF`, `PLE`, `PLW`.
+- The last five catch likely bugs rather than style:
+  naive datetimes (`DTZ`), string path handling where `pathlib` is clearer (`PTH`),
+  needless work in loops (`PERF`), and pylint's errors and warnings (`PLE`, `PLW`),
+  such as `subprocess.run` without an explicit `check`.
+- Do not add pylint's refactor and convention sets (`PLR`, `PLC`), `T20`, `TRY`, `ARG`, or `N`.
+  Measured across the fleet on 2026-12-29 they fire mostly on deliberate code:
+  `print` in scripts, literal numbers in tests, pytest fixture parameters, and argument counts.
 - Set `target-version` to the `requires-python` floor.
   `scripts/scaffold.py` places both this and the cool-down above.
 - Silence a rule with a per-file ignore or a `# noqa: CODE` that carries a reason, never a bare `# noqa`.

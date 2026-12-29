@@ -146,6 +146,21 @@ def test_public_security_calls_only_when_off(
     assert patch.body == {"security_and_analysis": {"secret_scanning": {"status": "enabled"}}}
 
 
+def test_codeql_default_setup_planned_from_the_checker_finding(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    finding = "CodeQL default setup is not configured (languages: python)"
+    state = make_state(ab, repo, code_scanning=finding)
+    assert commands(do_plan(ab, assets, repo, state)) == [
+        "gh api -X PATCH repos/ryanspletzer/demo/code-scanning/default-setup -f state=configured"
+    ]
+    excepted = make_state(ab, repo, code_scanning=finding, terms=["CodeQL"])
+    result = do_plan(ab, assets, repo, excepted)
+    assert result.calls == []
+    assert result.notes == [f"skipped (excepted in AGENTS.md): {finding}"]
+
+
 def test_all_security_features_off_uses_the_asset_file(
     ab: ModuleType, assets: dict[str, dict[str, Any]]
 ) -> None:
