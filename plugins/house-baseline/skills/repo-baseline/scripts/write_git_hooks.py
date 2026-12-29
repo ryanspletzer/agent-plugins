@@ -37,7 +37,7 @@ import check_repo_baseline as checker
 TARGET_NAME = ".pre-commit-config.yaml"
 TEMPLATE = checker.ASSETS_DIR / "pre-commit-config.yaml"
 IGNORE_FILE = ".betterleaksignore"
-SECRETS_TOOL = "betterleaks-cli"
+SCAN_TOOL = "betterleaks-cli"
 # The hooks only a gated repo keeps, by the name each is installed under.
 GATED_TOOLS = ["typos", "markdownlint-cli2", "zizmor"]
 # `name==1.2.3` (PyPI) or `name@1.2.3` (npm) in a hook's additional_dependencies.
@@ -48,7 +48,7 @@ IGNORE_NOTE = (
     " A repo with a .betterleaksignore\n"
     "      # adds `--ignore-file .betterleaksignore` to the entry."
 )
-SECRETS_ENTRY = "entry: betterleaks fs --redact --no-banner"
+SCAN_ENTRY = "entry: betterleaks fs --redact --no-banner"
 CI_PIN_NOTE = "# Each tool is pinned to the version CI runs; bump the two together."
 PLAIN_PIN_NOTE = "# Each tool is pinned to an exact version."
 
@@ -85,7 +85,7 @@ def render(template: str, gated: bool, ci_text: str, has_ignore_file: bool) -> s
         pin = HOOK_PIN_RE.search(block)
         if pin:
             tool = pin.group(2)
-            if tool != SECRETS_TOOL and tool not in kept:
+            if tool != SCAN_TOOL and tool not in kept:
                 continue
             version = ci_pin(tool, ci_text) or pin.group(4)
             block = HOOK_PIN_RE.sub(rf"\g<1>\g<2>\g<3>{version}\g<5>", block)
@@ -93,11 +93,11 @@ def render(template: str, gated: bool, ci_text: str, has_ignore_file: bool) -> s
     text = "\n\n".join(blocks)
     if not text.endswith("\n"):
         text += "\n"
-    if not kept and ci_pin(SECRETS_TOOL, ci_text) is None:
+    if not kept and ci_pin(SCAN_TOOL, ci_text) is None:
         text = text.replace(CI_PIN_NOTE, PLAIN_PIN_NOTE)
     if has_ignore_file:
         text = text.replace(IGNORE_NOTE, "")
-        text = text.replace(SECRETS_ENTRY, f"{SECRETS_ENTRY} --ignore-file {IGNORE_FILE}")
+        text = text.replace(SCAN_ENTRY, f"{SCAN_ENTRY} --ignore-file {IGNORE_FILE}")
     return text
 
 
