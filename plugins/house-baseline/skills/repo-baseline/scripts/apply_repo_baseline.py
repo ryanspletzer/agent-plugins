@@ -258,8 +258,8 @@ def block_reason(repo: dict[str, Any] | None) -> str | None:
 
 
 def is_excepted(finding: str, terms: list[str]) -> bool:
-    """Same rule as the checker: a finding is excepted when it contains a term."""
-    return any(term in finding for term in terms)
+    """The checker's own rule, so both scripts except the same findings."""
+    return checker.is_excepted(finding, terms)
 
 
 def settings_call(

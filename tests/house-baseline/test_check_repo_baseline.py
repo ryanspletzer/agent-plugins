@@ -174,3 +174,48 @@ def test_workflow_text_is_empty_without_a_workflows_directory(
 
     monkeypatch.setattr(cb, "gh_json", fail)
     assert cb.read_workflow_text(OWNER, "demo") == ""
+
+
+@pytest.mark.parametrize(
+    ("term", "finding"),
+    [
+        (".editorconfig", "missing .editorconfig"),
+        (".vscode/extensions.json", "missing .vscode/extensions.json"),
+        ("protect-main", "no ruleset named protect-main"),
+        ("allow_squash_merge", "allow_squash_merge is True, expected False"),
+        ("CodeQL", "CodeQL default setup is not configured (languages: python)"),
+        ("secret_scanning", "secret_scanning is 'disabled', expected 'enabled'"),
+        ("LICENSE", "missing LICENSE"),
+        ("zizmor", "CI does not run zizmor"),
+    ],
+)
+def test_an_excepted_term_matches_the_finding_that_names_it(
+    cb: ModuleType, term: str, finding: str
+) -> None:
+    assert cb.is_excepted(finding, [term])
+
+
+@pytest.mark.parametrize(
+    ("term", "finding"),
+    [
+        (".github", "missing .github/zizmor.yml"),
+        (".github", "missing .github/dependabot.yml"),
+        ("main", "no ruleset named protect-main"),
+        ("secret_scanning", "secret_scanning_push_protection is 'disabled', expected 'enabled'"),
+        ("typos", "missing .typos.toml"),
+        ("extensions.json", "missing .vscode/extensions.json"),
+    ],
+)
+def test_a_term_that_is_part_of_a_longer_name_does_not_match(
+    cb: ModuleType, term: str, finding: str
+) -> None:
+    assert not cb.is_excepted(finding, [term])
+
+
+def test_excepted_findings_become_notes_and_the_rest_stay(cb: ModuleType) -> None:
+    findings = ["missing .github/zizmor.yml", "missing .editorconfig", "note: empty repo"]
+    assert cb.apply_exceptions(findings, [".github", ".editorconfig"]) == [
+        "missing .github/zizmor.yml",
+        "note: excepted in AGENTS.md: missing .editorconfig",
+        "note: empty repo",
+    ]
