@@ -59,6 +59,9 @@ REQUIRED_ROOT_FILES = [
 FORBIDDEN_ROOT_FILES = ["CLAUDE.md"]
 CLOSE_WORKFLOW_ASSET = "close-outside-contributions.yml"
 CLOSE_WORKFLOW_PATH = f".github/workflows/{CLOSE_WORKFLOW_ASSET}"
+WORKFLOWS_DIR = ".github/workflows/"
+# The account's community health repo; its README is not about code.
+HEALTH_REPO = ".github"
 
 HTTP_STATUS_RE = re.compile(r"HTTP (\d{3})")
 NOTE_PREFIX = "note: "
@@ -404,6 +407,50 @@ def check_contribution_policy(repo: dict[str, Any], blobs: dict[str, str]) -> li
     return msgs
 
 
+def badge_workflows(paths: set[str]) -> list[str]:
+    """File names of the workflows whose status a README badge can show.
+
+    The auto-close workflow is left out: it says nothing about the code.
+    """
+    names = [
+        p[len(WORKFLOWS_DIR) :]
+        for p in paths
+        if p.startswith(WORKFLOWS_DIR) and p.endswith((".yml", ".yaml"))
+    ]
+    return sorted(n for n in names if "/" not in n and n != CLOSE_WORKFLOW_ASSET)
+
+
+def badge_exempt(owner: str, name: str) -> bool:
+    """True for the profile repo and the community health repo."""
+    return name.lower() in (owner.lower(), HEALTH_REPO)
+
+
+def has_workflow_badge(readme: str, owner: str, name: str, workflows: list[str]) -> bool:
+    """True if the README shows the status badge of one of the repo's workflows."""
+    if not workflows:
+        return False
+    files = "|".join(re.escape(w) for w in workflows)
+    pattern = (
+        rf"https://github\.com/{re.escape(owner)}/{re.escape(name)}"
+        rf"/actions/workflows/(?-i:{files})/badge\.svg"
+    )
+    return re.search(pattern, readme, re.IGNORECASE) is not None
+
+
+def check_ci_badge(owner: str, name: str, paths: set[str]) -> list[str]:
+    """Check 12: a public repo with a workflow shows its status in the README."""
+    workflows = badge_workflows(paths)
+    if not workflows or badge_exempt(owner, name) or "README.md" not in paths:
+        return []
+    try:
+        readme = gh_get(f"repos/{owner}/{name}/contents/README.md", raw=True)
+    except GhError as err:
+        return [f"could not read README.md ({describe(err)})"]
+    if has_workflow_badge(readme, owner, name, workflows):
+        return []
+    return ["README.md has no workflow status badge"]
+
+
 # --- Exceptions and notes ----------------------------------------------------
 
 
@@ -498,6 +545,7 @@ def scan_repo(
     if is_public:
         findings += check_public(owner, name, repo, paths, security)
         findings += check_contribution_policy(repo, blobs)
+        findings += check_ci_badge(owner, name, paths)
 
     if "AGENTS.md" in paths and any(not f.startswith(NOTE_PREFIX) for f in findings):
         try:
