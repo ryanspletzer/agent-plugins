@@ -12,8 +12,67 @@
 Minimum jobs:
 
 - Lint Markdown with markdownlint-cli2.
-- Lint workflows with actionlint.
+- Lint workflows with actionlint, and audit them with zizmor.
+- Scan the git history for secrets with betterleaks.
+- Check spelling with typos.
 - The language's formatter, linter, and tests.
+
+For a repo with workflows, the checker reports each of
+`markdownlint-cli2`, `actionlint`, `zizmor`, `betterleaks`, and `typos`
+that no workflow, root `Makefile`, or root `package.json` names,
+and a missing `.github/zizmor.yml` or `.typos.toml`.
+
+## Checks every gated repo runs
+
+These apply whatever the repo's language.
+Each has one command, which `make check` and CI both run.
+
+### zizmor
+
+- `zizmor .github/` audits the workflows and `dependabot.yml` for what the hardening rules below ask for:
+  unpinned actions, credential persistence, excess permissions, unsafe triggers, and template injection.
+  actionlint checks that a workflow is valid; zizmor checks that it is safe.
+- Config is `.github/zizmor.yml`, from `assets/zizmor.yml`.
+  It lowers zizmor's Dependabot cool-down threshold from its default of seven days to the house three.
+- Silence a finding inline with `# zizmor: ignore[<audit>]` and a reason on the same line.
+
+### betterleaks
+
+- `betterleaks git . --redact` scans every commit, so a secret that was committed and later removed still fails.
+  Checkout needs the full history: `fetch-depth: 0`.
+- Scan the history, never the working tree (`betterleaks fs`):
+  a tree scan also reads ignored build output, caches, and virtual environments.
+- Never pass `--validate` or `--analyze` in CI or on someone else's finding;
+  both send the candidate secret to its provider's API.
+- betterleaks loads no config or ignore file on its own.
+  A repo with accepted findings keeps a `.betterleaksignore` at its root
+  and passes `--ignore-file .betterleaksignore` in the one command.
+- Each line of `.betterleaksignore` is the fingerprint of one exact value,
+  taken from `match.fingerprint` in the JSON report (`-o report.json`),
+  under a comment saying what the value is and why it is not a secret
+  (a truncated example token in a doc, a test fixture).
+  `betterleaks:allow` on the line works only for commits that already carry the marker,
+  so it cannot clear a finding in history.
+- An ignore entry is only for a value that was never a secret.
+  A real one is revoked at its provider first; ignoring it or rewriting history does not un-leak it.
+
+### typos
+
+- `typos` checks spelling in prose, comments, and identifiers, using a list of known misspellings
+  rather than a dictionary, so an unknown word is not a finding.
+- Config is `.typos.toml`, from `assets/typos.toml`.
+  A word it misreads (a name, a product, a domain term) goes under `[default.extend-words]`, mapped to itself,
+  with a comment saying what it is.
+  Exclude generated and vendored files under `[files]` `extend-exclude`.
+
+### Installing them in CI
+
+- zizmor, typos, and betterleaks are each on PyPI (`zizmor`, `typos`, `betterleaks-cli`),
+  so a workflow runs them through uvx, pinned to an exact version and carrying the cool-down:
+  `uvx --exclude-newer "3 days" zizmor@X.Y.Z .github/`,
+  `uvx --exclude-newer "3 days" --from betterleaks-cli@X.Y.Z betterleaks git . --redact`.
+- Keep each pin in one place, a `Makefile` variable where the repo has a `Makefile`,
+  so the local command and CI cannot drift apart.
 
 ## Workflow hardening
 
@@ -37,7 +96,10 @@ In addition:
 | PowerShell | PSScriptAnalyzer and Pester, installed with `Install-PSResource` |
 | Shell | shellcheck |
 | Markdown | markdownlint-cli2 |
-| Workflows | actionlint |
+| Workflows | actionlint and zizmor |
+| Dockerfiles | hadolint |
+| Secrets | betterleaks |
+| Spelling | typos |
 
 ## Dependabot
 

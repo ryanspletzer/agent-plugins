@@ -1,0 +1,176 @@
+"""Pure-logic tests for the repo-baseline checker's CI and code scanning checks.
+
+Loads plugins/house-baseline/skills/repo-baseline/scripts/check_repo_baseline.py by path.
+The functions that read GitHub are stubbed. No network.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "plugins/house-baseline/skills/repo-baseline/scripts/check_repo_baseline.py"
+ASSETS = SCRIPT.parent.parent / "assets"
+OWNER = "ryanspletzer"
+ALL_TOOLS = "markdownlint-cli2 actionlint zizmor betterleaks typos"
+CONFIGS = {".github/zizmor.yml", ".typos.toml"}
+CI = ".github/workflows/ci.yml"
+
+
+@pytest.fixture(scope="module")
+def cb() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("check_repo_baseline_under_test", SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def stub_files(cb: ModuleType, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]) -> None:
+    """Serve raw file reads from `files`, keyed by repo path."""
+
+    def fake_get(path: str, raw: bool = False) -> str:
+        assert raw
+        return files[path.split("/contents/", 1)[1]]
+
+    monkeypatch.setattr(cb, "gh_get", fake_get)
+
+
+def test_every_tool_named_is_none_missing(cb: ModuleType) -> None:
+    assert cb.missing_ci_tools(f"run: {ALL_TOOLS}") == []
+
+
+def test_missing_tools_keep_the_house_order(cb: ModuleType) -> None:
+    assert cb.missing_ci_tools("npx markdownlint-cli2 . && actionlint") == [
+        "zizmor",
+        "betterleaks",
+        "typos",
+    ]
+
+
+@pytest.mark.parametrize("text", ["typos-cli", "my_typos", "notypos", "zizmorcore/zizmor-action"])
+def test_a_tool_name_inside_a_longer_word_does_not_count(cb: ModuleType, text: str) -> None:
+    missing = cb.missing_ci_tools(text)
+    assert "typos" in missing
+    assert "zizmor" in missing
+
+
+def test_a_versioned_uvx_command_counts(cb: ModuleType) -> None:
+    text = 'uvx --exclude-newer "3 days" zizmor@1.33.1 .github/\nuvx typos@1.53.0'
+    missing = cb.missing_ci_tools(text)
+    assert "zizmor" not in missing
+    assert "typos" not in missing
+
+
+def test_config_under_another_name_the_tool_reads_is_present(cb: ModuleType) -> None:
+    assert cb.missing_ci_configs({"zizmor.yml", "_typos.toml"}) == []
+    assert cb.missing_ci_configs({"README.md"}) == [".github/zizmor.yml", ".typos.toml"]
+
+
+def test_config_assets_exist_for_every_required_config(cb: ModuleType) -> None:
+    for path in cb.CI_CONFIG_FILES:
+        assert (ASSETS / path.rsplit("/", 1)[-1].lstrip(".")).is_file()
+
+
+def test_repo_without_a_code_workflow_is_not_checked(cb: ModuleType) -> None:
+    paths = {"README.md", ".github/workflows/close-outside-contributions.yml"}
+    assert cb.check_ci_tools(OWNER, "demo", paths, "") == []
+
+
+def test_tools_named_only_in_the_makefile_count(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_files(cb, monkeypatch, {"Makefile": f"check:\n\t{ALL_TOOLS}\n"})
+    paths = {CI, "Makefile", *CONFIGS}
+    assert cb.check_ci_tools(OWNER, "demo", paths, "run: make check") == []
+
+
+def test_missing_tools_and_configs_are_each_a_finding(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_files(cb, monkeypatch, {"package.json": '{"scripts": {"lint": "eslint ."}}'})
+    text = "run: actionlint\nrun: npx markdownlint-cli2\nrun: zizmor .github/"
+    assert cb.check_ci_tools(OWNER, "demo", {CI, "package.json"}, text) == [
+        "CI does not run betterleaks",
+        "CI does not run typos",
+        "missing .github/zizmor.yml",
+        "missing .typos.toml",
+    ]
+
+
+def test_unreadable_command_file_is_reported_not_guessed(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(path: str, raw: bool = False) -> str:
+        raise cb.GhError(500, "HTTP 500")
+
+    monkeypatch.setattr(cb, "gh_get", fail)
+    assert cb.check_ci_tools(OWNER, "demo", {CI, "Makefile"}, ALL_TOOLS) == [
+        "could not read Makefile (HTTP 500)"
+    ]
+
+
+def test_codeql_not_configured_names_the_languages(cb: ModuleType) -> None:
+    setup = {"state": "not-configured", "languages": ["python", "actions", "javascript"]}
+    assert cb.code_scanning_finding(setup, "") == (
+        "CodeQL default setup is not configured (languages: javascript, python)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("setup", "workflow_text"),
+    [
+        (None, ""),
+        ({"state": "configured", "languages": ["python"]}, ""),
+        ({"state": "not-configured", "languages": []}, ""),
+        ({"state": "not-configured", "languages": ["actions"]}, ""),
+        (
+            {"state": "not-configured", "languages": ["python"]},
+            "uses: github/codeql-action/analyze@abc # v4",
+        ),
+    ],
+)
+def test_codeql_on_or_not_applicable_is_no_finding(
+    cb: ModuleType, setup: dict[str, object] | None, workflow_text: str
+) -> None:
+    assert cb.code_scanning_finding(setup, workflow_text) is None
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_code_scanning_unavailable_reads_as_none(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    def fail(path: str) -> object:
+        raise cb.GhError(status, f"HTTP {status}")
+
+    monkeypatch.setattr(cb, "gh_json", fail)
+    assert cb.read_code_scanning(OWNER, "demo") is None
+
+
+def test_workflow_text_skips_the_auto_close_workflow(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listing = [
+        {"type": "file", "name": "ci.yml"},
+        {"type": "file", "name": "close-outside-contributions.yml"},
+        {"type": "file", "name": "notes.txt"},
+        {"type": "dir", "name": "scripts"},
+    ]
+    monkeypatch.setattr(cb, "gh_json", lambda path: listing)
+    stub_files(cb, monkeypatch, {CI: "name: CI"})
+    assert cb.read_workflow_text(OWNER, "demo") == "name: CI"
+
+
+def test_workflow_text_is_empty_without_a_workflows_directory(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(path: str) -> object:
+        raise cb.GhError(404, "HTTP 404")
+
+    monkeypatch.setattr(cb, "gh_json", fail)
+    assert cb.read_workflow_text(OWNER, "demo") == ""

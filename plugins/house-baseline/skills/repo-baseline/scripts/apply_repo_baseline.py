@@ -103,7 +103,8 @@ def read_state(owner: str, name: str) -> dict[str, Any]:
     """Read the repo's current state with GETs only; raise StateError on failure.
 
     Returns {"repo": object, "tier": str, "workflows": bool, "terms": [...],
-    "vuln_alerts": bool|None, "pvr": bool|None, "workflow_perms": dict|None,
+    "vuln_alerts": bool|None, "pvr": bool|None, "code_scanning": str|None,
+    "workflow_perms": dict|None,
     "rulesets": {"available": bool, "protect_main": dict|None,
     "others": [names], "findings": [str]}|None}.
     The repo object is read first; callers check fork/archived before the rest.
@@ -131,6 +132,7 @@ def read_details(owner: str, repo: dict[str, Any]) -> dict[str, Any]:
             "terms": read_exception_terms(owner, name),
             "vuln_alerts": None,
             "pvr": None,
+            "code_scanning": None,
             "workflow_perms": None,
             "rulesets": None,
         }
@@ -138,6 +140,11 @@ def read_details(owner: str, repo: dict[str, Any]) -> dict[str, Any]:
             state["vuln_alerts"] = read_vuln_alerts(owner, name)
             pvr = checker.gh_json(f"repos/{owner}/{name}/private-vulnerability-reporting")
             state["pvr"] = (pvr or {}).get("enabled") is True
+            # The checker's finding, or None when CodeQL is on or does not apply.
+            state["code_scanning"] = checker.code_scanning_finding(
+                checker.read_code_scanning(owner, name),
+                checker.read_workflow_text(owner, name) if workflows else "",
+            )
         if state["tier"] == "gated":
             state["workflow_perms"] = checker.gh_json(
                 f"repos/{owner}/{name}/actions/permissions/workflow"
@@ -346,6 +353,16 @@ def public_calls(
                     ["api", "-X", "PUT", f"repos/{owner}/{name}/private-vulnerability-reporting"],
                     "private vulnerability reporting",
                 )
+            )
+
+    finding = state.get("code_scanning")
+    if finding:
+        if is_excepted(finding, terms):
+            notes.append(f"skipped (excepted in AGENTS.md): {finding}")
+        else:
+            path = f"repos/{owner}/{name}/code-scanning/default-setup"
+            calls.append(
+                Call(["api", "-X", "PATCH", path, "-f", "state=configured"], "CodeQL default setup")
             )
     return calls
 

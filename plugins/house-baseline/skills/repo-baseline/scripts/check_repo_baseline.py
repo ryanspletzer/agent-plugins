@@ -60,6 +60,18 @@ FORBIDDEN_ROOT_FILES = ["CLAUDE.md"]
 CLOSE_WORKFLOW_ASSET = "close-outside-contributions.yml"
 CLOSE_WORKFLOW_PATH = f".github/workflows/{CLOSE_WORKFLOW_ASSET}"
 WORKFLOWS_DIR = ".github/workflows/"
+# The checks every gated repo's CI runs, whatever its language.
+CI_TOOLS = ["markdownlint-cli2", "actionlint", "zizmor", "betterleaks", "typos"]
+# Root files a workflow may hand the real command to.
+CI_COMMAND_FILES = ["Makefile", "package.json"]
+# Config each tool needs, with the other names the tool also reads.
+CI_CONFIG_FILES = {
+    ".github/zizmor.yml": ["zizmor.yml"],
+    ".typos.toml": ["typos.toml", "_typos.toml"],
+}
+CODEQL_ACTION = "github/codeql-action"
+# zizmor audits workflows, so CodeQL's `actions` language alone asks for nothing.
+CODEQL_SKIPPED_LANGUAGES = {"actions"}
 # The account's community health repo; its README is not about code.
 HEALTH_REPO = ".github"
 
@@ -451,6 +463,88 @@ def check_ci_badge(owner: str, name: str, paths: set[str]) -> list[str]:
     return ["README.md has no workflow status badge"]
 
 
+def read_workflow_text(owner: str, name: str) -> str:
+    """The text of every workflow file, joined; empty when the repo has none.
+
+    The auto-close workflow is left out: it runs no check on the code.
+    """
+    try:
+        listing = gh_json(f"repos/{owner}/{name}/contents/{WORKFLOWS_DIR.rstrip('/')}") or []
+    except GhError as err:
+        if err.status == 404:
+            return ""
+        raise
+    names = sorted(
+        e["name"]
+        for e in listing
+        if e.get("type") == "file"
+        and e["name"].endswith((".yml", ".yaml"))
+        and e["name"] != CLOSE_WORKFLOW_ASSET
+    )
+    return "\n".join(
+        gh_get(f"repos/{owner}/{name}/contents/{WORKFLOWS_DIR}{n}", raw=True) for n in names
+    )
+
+
+def missing_ci_tools(text: str) -> list[str]:
+    """The house CI tools that `text` never names as a whole word."""
+    return [
+        tool for tool in CI_TOOLS if not re.search(rf"(?<![\w-]){re.escape(tool)}(?![\w-])", text)
+    ]
+
+
+def missing_ci_configs(paths: set[str]) -> list[str]:
+    """The tool config files the repo lacks under every name the tool reads."""
+    return [
+        path
+        for path, others in CI_CONFIG_FILES.items()
+        if path not in paths and not any(o in paths for o in others)
+    ]
+
+
+def check_ci_tools(owner: str, name: str, paths: set[str], workflow_text: str) -> list[str]:
+    """Check 13: a repo with workflows runs the checks every gated repo runs.
+
+    A tool counts as run when a workflow, the root Makefile, or the root
+    package.json names it; a workflow often only calls `make check`.
+    """
+    if not badge_workflows(paths):
+        return []
+    text = workflow_text
+    for path in CI_COMMAND_FILES:
+        if path in paths:
+            try:
+                text += "\n" + gh_get(f"repos/{owner}/{name}/contents/{path}", raw=True)
+            except GhError as err:
+                return [f"could not read {path} ({describe(err)})"]
+    msgs = [f"CI does not run {tool}" for tool in missing_ci_tools(text)]
+    msgs += [f"missing {path}" for path in missing_ci_configs(paths)]
+    return msgs
+
+
+def read_code_scanning(owner: str, name: str) -> dict[str, Any] | None:
+    """The repo's CodeQL default-setup state, or None where code scanning is unavailable."""
+    try:
+        return gh_json(f"repos/{owner}/{name}/code-scanning/default-setup")
+    except GhError as err:
+        if err.status in (403, 404):
+            return None
+        raise
+
+
+def code_scanning_finding(setup: dict[str, Any] | None, workflow_text: str) -> str | None:
+    """Check 14: CodeQL runs where GitHub detects a language it can analyze.
+
+    Default setup or a workflow that uses the CodeQL action both count.
+    """
+    if not setup:
+        return None
+    languages = sorted(set(setup.get("languages") or []) - CODEQL_SKIPPED_LANGUAGES)
+    if not languages or setup.get("state") == "configured" or CODEQL_ACTION in workflow_text:
+        return None
+    return f"CodeQL default setup is not configured (languages: {', '.join(languages)})"
+
+
 # --- Exceptions and notes ----------------------------------------------------
 
 
@@ -537,15 +631,29 @@ def scan_repo(
         else:
             findings.append(f"could not read file tree ({describe(err)})")
 
+    workflow_text = ""
+    if workflows:
+        try:
+            workflow_text = read_workflow_text(owner, name)
+        except GhError as err:
+            findings.append(f"could not read workflow files ({describe(err)})")
+
     if tier == "gated":
         findings += check_rulesets(owner, name, branch, ruleset, private=not is_public)
         if paths:
             findings += check_dependabot(owner, name, paths)
+            findings += check_ci_tools(owner, name, paths, workflow_text)
         findings += check_actions_permissions(owner, name)
     if is_public:
         findings += check_public(owner, name, repo, paths, security)
         findings += check_contribution_policy(repo, blobs)
         findings += check_ci_badge(owner, name, paths)
+        try:
+            finding = code_scanning_finding(read_code_scanning(owner, name), workflow_text)
+        except GhError as err:
+            finding = f"could not read CodeQL default setup ({describe(err)})"
+        if finding:
+            findings.append(finding)
 
     if "AGENTS.md" in paths and any(not f.startswith(NOTE_PREFIX) for f in findings):
         try:

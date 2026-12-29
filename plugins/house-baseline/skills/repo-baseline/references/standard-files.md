@@ -88,6 +88,9 @@ language support, linters, formatters, debuggers, and framework tools
 | ---- | ----- |
 | `.github/dependabot.yml` | From `assets/dependabot.yml`; always covers `github-actions` |
 | `.github/workflows/ci.yml` | See `ci-and-releases.md` |
+| `.github/zizmor.yml` | From `assets/zizmor.yml`; only where the repo has workflows |
+| `.typos.toml` | From `assets/typos.toml`; only where the repo has workflows |
+| `.betterleaksignore` | Only where the secret scan has accepted findings; see `ci-and-releases.md` |
 
 ## Public repos add
 
