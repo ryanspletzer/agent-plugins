@@ -181,10 +181,13 @@ use `uv venv`.
 Run pytest via `uv run pytest`, never bare `pytest`.
 Outside a project nothing applies the dependency cool-down,
 so pass `--exclude-newer "3 days"` to `uvx`, `uv tool install`, `uv run --with`, and `uv pip install`.
-Never invoke `python` or `python3` directly —
-run scripts with `uv run` (`uv run --script <file>` for standalone scripts,
+Never run a project's code or a script file with bare `python` or `python3` —
+that uses the system interpreter, without the project's dependencies or pinned version.
+Use `uv run` (`uv run --script <file>` for standalone scripts,
 which carry PEP 723 inline metadata and a `uv run --script` shebang).
-The one exception is the enforcement hooks in `~/.agents/hooks` on Ryan's machines,
+A standard-library one-liner may use `python3` directly (`python3 -c`, or code piped on stdin),
+since it installs nothing and needs no project environment.
+The other exception is the enforcement hooks in `~/.agents/hooks` on Ryan's machines,
 which stay on `python3` because they run on every tool call
 and must keep working when uv does not.
 
