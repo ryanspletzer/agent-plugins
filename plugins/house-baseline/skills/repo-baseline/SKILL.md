@@ -92,3 +92,4 @@ Name the excepted file or setting in backticks, exactly as the checker prints it
 (for example `.editorconfig`):
 the checker matches findings against the backticked terms in that section
 and reports matches as notes instead of drift.
+A term matches only as a whole name or path, so excepting `.github` does not except `.github/zizmor.yml`.

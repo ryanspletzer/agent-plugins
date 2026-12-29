@@ -564,11 +564,26 @@ def exception_terms(agents_md: str) -> list[str]:
     return [t.strip() for t in BACKTICK_RE.findall(section) if len(t.strip()) >= 4]
 
 
+def term_matches(term: str, finding: str) -> bool:
+    """True when a finding names the excepted term as a whole word or path.
+
+    A term that is only the start of a longer path or name does not match:
+    excepting the repo name `.github` must not also except a finding about
+    `.github/zizmor.yml`.
+    """
+    return re.search(rf"(?<![\w./-]){re.escape(term)}(?![\w/-])", finding) is not None
+
+
+def is_excepted(finding: str, terms: list[str]) -> bool:
+    """True when any excepted term matches the finding."""
+    return any(term_matches(term, finding) for term in terms)
+
+
 def apply_exceptions(findings: list[str], terms: list[str]) -> list[str]:
     """Turn findings that mention an excepted term into notes."""
     out = []
     for finding in findings:
-        if not finding.startswith(NOTE_PREFIX) and any(t in finding for t in terms):
+        if not finding.startswith(NOTE_PREFIX) and is_excepted(finding, terms):
             out.append(f"{NOTE_PREFIX}excepted in AGENTS.md: {finding}")
         else:
             out.append(finding)
