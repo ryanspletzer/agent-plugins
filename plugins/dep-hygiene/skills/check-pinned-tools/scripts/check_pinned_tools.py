@@ -127,7 +127,9 @@ def parse_version(text: str) -> tuple[int, ...] | None:
     """Parse a version string into a tuple of ints, or None if unparseable.
 
     Strips a leading v/V, splits on '.', and for each component takes the
-    leading digit run; stops at the first component with no leading digits.
+    leading digit run; stops at the first component with no leading digits,
+    and after one that has anything else in it. The numbers of a suffix are
+    therefore not read as part of the release: 1.0.0-rc.1 is (1, 0, 0).
     """
     stripped = text[1:] if text[:1] in ("v", "V") else text
     parts: list[int] = []
@@ -136,6 +138,8 @@ def parse_version(text: str) -> tuple[int, ...] | None:
         if not m:
             break
         parts.append(int(m.group(0)))
+        if m.end() != len(part):
+            break
     return tuple(parts) if parts else None
 
 
