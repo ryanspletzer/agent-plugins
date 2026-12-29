@@ -70,6 +70,8 @@ see `references/github-settings.md`.
 Pass `--check CONTEXT` (repeatable) to set the new ruleset's required status checks
 when the repo has no `CI Summary` job.
 The script never changes an existing `protect-main`; it notes the difference for a manual fix.
+The one exception is `--fold-ruleset NAME`, for a repo with a second ruleset on the default branch:
+it moves that ruleset's rules into `protect-main` and deletes the duplicate.
 On `FAILED`, relay the error verbatim and do not retry by hand.
 Afterwards, confirm with the checker command the script prints.
 
