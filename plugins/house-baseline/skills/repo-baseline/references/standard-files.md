@@ -96,6 +96,35 @@ language support, linters, formatters, debuggers, and framework tools
 | `LICENSE` | Unlicense by default; MIT for a published package or extension |
 | `SECURITY.md` | From `assets/SECURITY.md` |
 
+## Status badge (public repos)
+
+A public repo with a workflow shows that workflow's status badge under the title of its `README.md`,
+linked to the workflow's runs:
+
+```markdown
+[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+```
+
+- It is GitHub's own badge, which reports the default branch and depends on no outside service.
+- `close-outside-contributions.yml` does not count as a workflow here.
+- The profile repo and `ryanspletzer/.github` carry none; their READMEs are not about code.
+- It is the only badge the baseline asks for.
+  A version badge belongs only on a repo that publishes something,
+  and license, coverage, and activity badges are not used.
+
+Add it with the script rather than by hand.
+It is a dry run that prints the badge until `--apply` is passed:
+
+```bash
+uv run --script scripts/write_ci_badge.py --repo-dir PATH
+```
+
+It picks `ci.yml`, or the repo's only workflow;
+a repo with several and no `ci.yml` needs `--workflow FILE`.
+Outcomes are `WROTE`, `WOULD_WRITE`, `UNCHANGED` (a badge for one of the repo's workflows is already there),
+`SKIPPED` (for the reason shown: not public, no workflow, several workflows, or no `#` title), and `FAILED`.
+To add it in every repo at once, pass the command to the `open-fleet-prs` skill of the `pr-flow` plugin.
+
 ## Contribution policy (public repos)
 
 Every public repo falls into one of three classes.
