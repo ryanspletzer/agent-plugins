@@ -19,7 +19,11 @@ Cursor (Grok Build), and the Antigravity CLI.
   and `claude-code.json`, the config that wires them.
 - `tests/<name>/` — pytest suites for a plugin's scripts, kept outside the plugin so installs stay lean.
 - `tests/marketplace/` — checks that the catalogs and manifests agree with each other.
+- `tests/repo/` — checks on this repo's own files, such as the hook pins matching the `Makefile`.
 - `ruff.toml`, `Makefile` — one Python lint config and the verification targets.
+- `.pre-commit-config.yaml` — the git hooks, run by prek before each commit
+  (`prek install --allow-missing-config` once per clone).
+  Each tool is pinned to the version the `Makefile` runs; `tests/repo` fails when the two differ.
 - `.github/workflows/ci.yml` — markdownlint, actionlint, zizmor, typos, a betterleaks history scan,
   ruff, pytest, and `claude plugin validate`.
 - `.github/workflows/close-outside-contributions.yml` — closes outside issues; the repo is closed to contributions.

@@ -13,6 +13,7 @@ Templates are in `assets/`; copy them, then adapt to the repo.
 | `.gitattributes` | From `assets/gitattributes`; LF everywhere |
 | `.gitmessage` | From `assets/gitmessage`, written by `scripts/write_gitmessage.py`; see below |
 | `.markdownlint.yaml` | From `assets/markdownlint.yaml`; YAML, `line_length: 120` |
+| `.pre-commit-config.yaml` | From `assets/pre-commit-config.yaml`; the git hooks, run by prek; see below |
 | `.vscode/extensions.json` | The base extensions below, plus what the project needs |
 
 ## Commit message template
@@ -58,6 +59,49 @@ Run it again after cloning a repo or adding the file to one.
 Once a clone opts in, `git commit` without `-m` fails on a branch cut before the file existed,
 with `could not read '.gitmessage'`.
 Merge the default branch into that branch to bring the file in.
+
+## Git hooks
+
+`.pre-commit-config.yaml` lists the checks that run before each commit.
+[prek](https://prek.j178.dev) runs them, and it is the only thing a machine needs installed:
+it fetches every tool the file names, on macOS, Linux, and Windows.
+Install prek with Homebrew, or with `uv tool install --exclude-newer "3 days" prek` anywhere uv runs.
+
+What goes in the file:
+
+- A failed hook stops the commit and nothing skips it, for a person or an agent,
+  so a hook checks only what has no judgment in it:
+  a broken file, a secret, or what CI rejects anyway.
+  Style that a repo may deviate from on purpose stays a written rule.
+- Every repo keeps the template's built-in hooks and the betterleaks scan of the staged files.
+  A gated repo also keeps the checks its CI runs: typos, markdownlint-cli2, and zizmor.
+  A light repo deletes those; a repo adds its language's linter and formatter check in the same form.
+- A tool is a `repo: local` hook that names its language and pins the tool in `additional_dependencies`,
+  to the exact version CI runs. Bump the two together.
+  Never `language: system`: that works only on a machine that already has the tool.
+- `default_env` carries the three-day cool-down into the environments prek builds; keep it.
+- A rule an agent keeps breaking in one repo becomes a hook in that repo.
+  Write the failure message as the instruction for fixing it, since the agent reads it and retries.
+- actionlint and the betterleaks history scan stay in CI:
+  the first needs Docker, and a commit being made is not in the history yet.
+
+Check a changed file with `prek validate-config`, and try the hooks with `prek run --all-files`.
+
+Git does not clone hooks: each clone opts in once, with `prek install --allow-missing-config`.
+The flag skips the hooks on a branch cut before the file existed; without it, a commit there fails.
+To do it in every clone at once, run the script,
+which visits each clone under `~/git` that has the file at its root and whose `origin` is one of Ryan's repos:
+
+```bash
+uv run --script scripts/install_git_hooks.py
+```
+
+It is a dry run until `--apply` is passed; `--repo NAME` (repeatable) limits it to some clones,
+and `--clone PATH` (repeatable) adds one outside `~/git`, such as the home folder.
+Outcomes are `INSTALLED`, `WOULD_INSTALL`, `IN_SYNC`,
+`SKIPPED` (no file in the work tree, or `origin` is someone else's repo), and `FAILED`.
+Run it again after cloning a repo or adding the file to one.
+A clone without the hook installed still commits; CI is the gate, and the hook only reports sooner.
 
 ## VS Code extensions
 

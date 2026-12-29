@@ -54,6 +54,7 @@ REQUIRED_ROOT_FILES = [
     ".gitattributes",
     ".gitmessage",
     ".markdownlint.yaml",
+    ".pre-commit-config.yaml",
     ".vscode/extensions.json",
 ]
 FORBIDDEN_ROOT_FILES = ["CLAUDE.md"]
