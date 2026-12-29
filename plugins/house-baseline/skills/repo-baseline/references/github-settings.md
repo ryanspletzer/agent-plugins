@@ -71,7 +71,12 @@ Use rulesets, never classic branch protection.
 Private repos are carved out while the account is on GitHub Free:
 the API answers 403 for rulesets there, so the repo keeps the rest of the gated tier without one.
 Add `protect-main` as soon as the repo goes public or the plan changes.
-Fold any older second ruleset (for example one named `main`) into `protect-main`.
+Fold any older second ruleset (for example one named `main`) into `protect-main`
+with `apply_repo_baseline.py --fold-ruleset NAME`.
+It adds the rule types `protect-main` lacks, then deletes the other ruleset,
+and plans nothing when that could loosen protection:
+the other ruleset covers more than the default branch,
+or both carry a rule type with different parameters.
 
 Create with:
 

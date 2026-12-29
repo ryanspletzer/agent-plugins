@@ -229,7 +229,7 @@ def test_other_ruleset_gets_fold_note_never_deleted(
     rulesets = {"available": True, "exists": True, "others": ["main"], "findings": []}
     plan = do_plan(ab, assets, repo, make_state(ab, repo, rulesets=rulesets))
     assert plan.calls == []
-    assert any("fold it into protect-main by hand" in n for n in plan.notes)
+    assert any("fold it into protect-main with --fold-ruleset main" in n for n in plan.notes)
 
 
 def test_check_substitution_in_ruleset_body(
@@ -343,7 +343,13 @@ def run_with(
     monkeypatch.setattr(ab, "read_details", lambda owner, r: state)
     monkeypatch.setattr(ab, "execute", executor)
     args = argparse.Namespace(
-        repo="demo", owner=OWNER, check=None, pull_requests=None, apply=apply, json=False
+        repo="demo",
+        owner=OWNER,
+        check=None,
+        pull_requests=None,
+        fold_ruleset=None,
+        apply=apply,
+        json=False,
     )
     return ab.run(args)
 
@@ -430,6 +436,7 @@ def test_pull_requests_already_collaborators_only_is_in_sync(
         owner=OWNER,
         check=None,
         pull_requests="collaborators-only",
+        fold_ruleset=None,
         apply=False,
         json=False,
     )
@@ -453,3 +460,148 @@ def test_pull_requests_patch_is_separate_from_settings_patch(
         "gh api -X PATCH repos/ryanspletzer/demo -F has_wiki=false",
         PR_PATCH,
     ]
+
+
+# --- --fold-ruleset ----------------------------------------------------------
+
+DEFAULT_REF = {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}}
+
+
+def ruleset(ruleset_id: int, name: str, rules: list[dict[str, Any]], **overrides: object) -> Any:
+    detail = {
+        "id": ruleset_id,
+        "name": name,
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": DEFAULT_REF,
+        "bypass_actors": [],
+        "rules": rules,
+        "updated_at": "2026-07-15T21:28:40Z",
+    }
+    detail.update(overrides)
+    return detail
+
+
+def fold_state(other: dict[str, Any], target: dict[str, Any] | None) -> dict[str, Any]:
+    return {
+        "available": True,
+        "exists": target is not None,
+        "others": [other["name"]],
+        "findings": [],
+        "branch": "main",
+        "protect_main": target,
+        "other_details": {other["name"]: other},
+    }
+
+
+PULL_REQUEST = {"type": "pull_request", "parameters": {"allowed_merge_methods": ["merge"]}}
+OLD_MAIN = [{"type": "deletion"}, {"type": "non_fast_forward"}, {"type": "required_signatures"}]
+
+
+def test_fold_adds_missing_rule_types_then_deletes(ab: ModuleType) -> None:
+    target = ruleset(2, "protect-main", [{"type": "deletion"}, PULL_REQUEST])
+    notes: list[str] = []
+    calls = ab.fold_calls(
+        OWNER, "demo", fold_state(ruleset(1, "main", OLD_MAIN), target), "main", notes
+    )
+    assert [c.args[:4] for c in calls] == [
+        ["api", "-X", "PUT", "repos/ryanspletzer/demo/rulesets/2"],
+        ["api", "-X", "DELETE", "repos/ryanspletzer/demo/rulesets/1"],
+    ]
+    put = calls[0]
+    assert put.body is not None
+    assert [r["type"] for r in put.body["rules"]] == [
+        "deletion",
+        "pull_request",
+        "non_fast_forward",
+        "required_signatures",
+    ]
+    assert put.body["rules"][1] == PULL_REQUEST
+    assert set(put.body) == {
+        "name",
+        "target",
+        "enforcement",
+        "conditions",
+        "bypass_actors",
+        "rules",
+    }
+    assert not put.allow_delete
+    assert calls[1].allow_delete
+    assert notes == []
+
+
+def test_fold_of_a_pure_duplicate_only_deletes(ab: ModuleType) -> None:
+    target = ruleset(2, "protect-main", [*OLD_MAIN, PULL_REQUEST])
+    notes: list[str] = []
+    calls = ab.fold_calls(
+        OWNER, "demo", fold_state(ruleset(1, "main", OLD_MAIN), target), "main", notes
+    )
+    assert [c.args[2] for c in calls] == ["DELETE"]
+    assert any("already carries every rule" in n for n in notes)
+
+
+@pytest.mark.parametrize(
+    ("other", "target", "reason"),
+    [
+        (
+            ruleset(
+                1, "main", OLD_MAIN, conditions={"ref_name": {"include": ["~ALL"], "exclude": []}}
+            ),
+            ruleset(2, "protect-main", [PULL_REQUEST]),
+            "covers more than the default branch",
+        ),
+        (
+            ruleset(1, "main", OLD_MAIN),
+            ruleset(2, "protect-main", [PULL_REQUEST], enforcement="disabled"),
+            "not an active branch ruleset",
+        ),
+        (
+            ruleset(
+                1,
+                "main",
+                [{"type": "pull_request", "parameters": {"allowed_merge_methods": ["squash"]}}],
+            ),
+            ruleset(2, "protect-main", [PULL_REQUEST]),
+            "pull_request with different parameters",
+        ),
+    ],
+)
+def test_fold_that_could_loosen_protection_plans_nothing(
+    ab: ModuleType, other: dict[str, Any], target: dict[str, Any], reason: str
+) -> None:
+    notes: list[str] = []
+    assert ab.fold_calls(OWNER, "demo", fold_state(other, target), "main", notes) == []
+    assert any(reason in n and "by hand" in n for n in notes)
+
+
+def test_fold_needs_a_named_ruleset_and_protect_main(ab: ModuleType) -> None:
+    other = ruleset(1, "main", OLD_MAIN)
+    notes: list[str] = []
+    state = fold_state(other, ruleset(2, "protect-main", [PULL_REQUEST]))
+    assert ab.fold_calls(OWNER, "demo", state, "legacy", notes) == []
+    assert ab.fold_calls(OWNER, "demo", fold_state(other, None), "main", notes) == []
+    assert ab.fold_calls(OWNER, "demo", state, None, notes) == []
+    assert len(notes) == 2
+
+
+def test_delete_runs_only_for_a_marked_ruleset_call(ab: ModuleType) -> None:
+    path = "repos/ryanspletzer/demo/rulesets/1"
+    assert ab.refuse_unsafe(ab.Call(["api", "-X", "DELETE", path], "x", allow_delete=True)) is None
+    assert ab.refuse_unsafe(ab.Call(["api", "-X", "DELETE", path], "x"))
+    for other in ("repos/ryanspletzer/demo", "repos/ryanspletzer/demo/rulesets"):
+        assert ab.refuse_unsafe(ab.Call(["api", "-X", "DELETE", other], "x", allow_delete=True))
+
+
+def test_plan_without_fold_never_deletes_and_points_at_the_option(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    target = ruleset(2, "protect-main", [PULL_REQUEST])
+    rulesets = fold_state(ruleset(1, "main", OLD_MAIN), target)
+    state = make_state(ab, repo, rulesets=rulesets)
+    plain = do_plan(ab, assets, repo, state)
+    assert plain.calls == []
+    assert any("--fold-ruleset main" in n for n in plain.notes)
+    folded = ab.plan(OWNER, repo, state, assets, [], [], None, "main")
+    assert [c.args[2] for c in folded.calls] == ["PUT", "DELETE"]
+    assert not any("fold it into" in n for n in folded.notes)

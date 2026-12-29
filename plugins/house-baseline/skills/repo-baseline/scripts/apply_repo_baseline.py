@@ -14,16 +14,19 @@ mutating call is ``execute``, and the dry-run path never reaches it.
 
 It shares its helpers (gh wrappers, assets, tier logic, exception terms) with
 the sibling read-only checker ``check_repo_baseline.py``, so both agree on
-what counts as drift and on recorded exceptions. It never modifies or deletes
-an existing ruleset. It changes the pull request creation policy only when
-asked (``--pull-requests``). Exactly one outcome is reported: IN_SYNC,
-WOULD_APPLY, APPLIED, BLOCKED, or FAILED.
+what counts as drift and on recorded exceptions. It modifies or deletes an
+existing ruleset only when asked (``--fold-ruleset NAME``), and then only to
+move that ruleset's rules into protect-main and delete the emptied duplicate.
+It changes the pull request creation policy only when asked
+(``--pull-requests``). Exactly one outcome is reported: IN_SYNC, WOULD_APPLY,
+APPLIED, BLOCKED, or FAILED.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -47,6 +50,8 @@ SECURITY_ASSET = "repo-security-public.json"
 RULESET_ASSET = "protect-main.ruleset.json"
 PULL_REQUEST_POLICIES = {"all": "all", "collaborators-only": "collaborators_only"}
 DEFAULT_CHECK = "CI Summary"
+# The one path a DELETE may target: a single ruleset, named by --fold-ruleset.
+RULESET_PATH_RE = re.compile(r"^repos/[^/]+/[^/]+/rulesets/\d+$")
 OUT_OF_SCOPE = (
     "out of scope (run the checker): standard files, Dependabot config, labels, "
     "default branch name, description and topics. The pull request creation policy "
@@ -72,6 +77,8 @@ class Call:
     body: dict[str, Any] | None = None
     status: str = "planned"  # planned, ok, FAILED, not-attempted
     error: str | None = None
+    # Set only by fold_calls, on the DELETE of a ruleset it has just folded.
+    allow_delete: bool = False
 
     def command(self) -> str:
         """The copy-pasteable shell command."""
@@ -193,23 +200,35 @@ def read_rulesets(owner: str, repo: dict[str, Any], private: bool) -> dict[str, 
             return {"available": False, "exists": False, "others": [], "findings": []}
         raise
     exists = False
+    protect_main: dict[str, Any] | None = None
     others: list[str] = []
+    other_details: dict[str, dict[str, Any]] = {}
     for item in listing:
+        detail = checker.gh_json(f"repos/{owner}/{name}/rulesets/{item['id']}")
         if item.get("name") == RULESET_NAME:
             exists = True
+            protect_main = detail
             continue
-        detail = checker.gh_json(f"repos/{owner}/{name}/rulesets/{item['id']}")
         if (
             detail.get("enforcement") == "active"
             and detail.get("target") == "branch"
             and checker.covers_branch(detail, branch)
         ):
             others.append(str(detail.get("name")))
+            other_details[str(detail.get("name"))] = detail
     findings: list[str] = []
     if exists:
         template = checker.load_asset(RULESET_ASSET)
         findings = checker.check_rulesets(owner, name, branch, template, private=private)
-    return {"available": True, "exists": exists, "others": others, "findings": findings}
+    return {
+        "available": True,
+        "exists": exists,
+        "others": others,
+        "findings": findings,
+        "branch": branch,
+        "protect_main": protect_main,
+        "other_details": other_details,
+    }
 
 
 # --- Pure decisions --------------------------------------------------------
@@ -416,6 +435,7 @@ def ruleset_calls(
     checks: list[str],
     terms: list[str],
     notes: list[str],
+    fold: str | None = None,
 ) -> list[Call]:
     """Plan the protect-main POST, or notes. Never modifies or deletes a ruleset."""
     if rulesets is None:
@@ -461,10 +481,111 @@ def ruleset_calls(
                     "pass --check CONTEXT (repeatable) to require the repo's real check names"
                 )
     for other in rulesets["others"]:
+        if other == fold:
+            continue
         notes.append(
             f"ruleset {other!r} also covers the default branch; "
-            f"fold it into {RULESET_NAME} by hand (never deleted by this script)"
+            f"fold it into {RULESET_NAME} with --fold-ruleset {shlex.quote(other)}"
         )
+    return calls
+
+
+def rule_shape(rule: dict[str, Any]) -> dict[str, Any]:
+    """A rule as the API takes it back: its type, and its parameters when it has any."""
+    shape: dict[str, Any] = {"type": rule["type"]}
+    if rule.get("parameters"):
+        shape["parameters"] = rule["parameters"]
+    return shape
+
+
+def fold_blocker(other: dict[str, Any], target: dict[str, Any], branch: str) -> str | None:
+    """Why folding ``other`` into ``target`` could loosen protection, or None.
+
+    Deleting ``other`` is safe only when it protects nothing but the default
+    branch and ``target`` is an active ruleset on that branch. A rule type both
+    carry with different parameters has no mechanical merge.
+    """
+    ref = (other.get("conditions") or {}).get("ref_name") or {}
+    if ref.get("exclude") or set(ref.get("include") or []) - {
+        "~DEFAULT_BRANCH",
+        f"refs/heads/{branch}",
+    }:
+        return "it covers more than the default branch"
+    if target.get("enforcement") != "active" or target.get("target") != "branch":
+        return f"{RULESET_NAME} is not an active branch ruleset"
+    target_ref = (target.get("conditions") or {}).get("ref_name") or {}
+    if "~DEFAULT_BRANCH" not in (target_ref.get("include") or []) or target_ref.get("exclude"):
+        return f"{RULESET_NAME} does not target ~DEFAULT_BRANCH"
+    have = {rule["type"]: rule_shape(rule) for rule in target.get("rules") or []}
+    for rule in other.get("rules") or []:
+        kept = have.get(rule["type"])
+        if kept is not None and kept != rule_shape(rule):
+            return f"both rulesets carry {rule['type']} with different parameters"
+    return None
+
+
+def fold_calls(
+    owner: str,
+    name: str,
+    rulesets: dict[str, Any] | None,
+    fold: str | None,
+    notes: list[str],
+) -> list[Call]:
+    """Plan moving one other ruleset's rules into protect-main, then deleting it.
+
+    The PUT comes first and only adds rule types protect-main lacks, so the
+    branch is never less protected than before, whichever call fails.
+    """
+    if fold is None:
+        return []
+    prefix = f"--fold-ruleset {fold}: "
+    if not rulesets or not rulesets.get("available"):
+        notes.append(prefix + "rulesets are not available for this repo; nothing folded")
+        return []
+    other = (rulesets.get("other_details") or {}).get(fold)
+    target = rulesets.get("protect_main")
+    if other is None:
+        notes.append(prefix + "no active branch ruleset of that name covers the default branch")
+        return []
+    if target is None:
+        notes.append(prefix + f"{RULESET_NAME} does not exist yet; create it first, then fold")
+        return []
+    blocker = fold_blocker(other, target, rulesets.get("branch") or "main")
+    if blocker:
+        notes.append(prefix + f"not folded, {blocker}; change it by hand")
+        return []
+
+    base = f"repos/{owner}/{name}/rulesets"
+    rules = [rule_shape(rule) for rule in target.get("rules") or []]
+    present = {rule["type"] for rule in rules}
+    added = [rule_shape(r) for r in other.get("rules") or [] if r["type"] not in present]
+    calls: list[Call] = []
+    if added:
+        body = {
+            "name": target["name"],
+            "target": target["target"],
+            "enforcement": target["enforcement"],
+            "conditions": target.get("conditions"),
+            "bypass_actors": target.get("bypass_actors") or [],
+            "rules": rules + added,
+        }
+        moved = ", ".join(rule["type"] for rule in added)
+        calls.append(
+            Call(
+                ["api", "-X", "PUT", f"{base}/{target['id']}", "--input", BODY_PLACEHOLDER],
+                f"add {moved} to {RULESET_NAME}",
+                body=body,
+            )
+        )
+    else:
+        notes.append(prefix + f"{RULESET_NAME} already carries every rule it has")
+    calls.append(
+        Call(
+            ["api", "-X", "DELETE", f"{base}/{other['id']}"],
+            f"delete ruleset {fold!r}, now a duplicate",
+            allow_delete=True,
+        )
+    )
     return calls
 
 
@@ -476,6 +597,7 @@ def plan(
     terms: list[str],
     checks: list[str],
     pull_requests: str | None = None,
+    fold: str | None = None,
 ) -> Plan:
     """Decide the calls needed to close the gaps; pure, no I/O.
 
@@ -502,10 +624,14 @@ def plan(
         if call:
             result.calls.append(call)
         result.calls += ruleset_calls(
-            owner, name, state.get("rulesets"), assets["ruleset"], checks, terms, notes
+            owner, name, state.get("rulesets"), assets["ruleset"], checks, terms, notes, fold
         )
-    elif checks:
-        notes.append("--check ignored: light-tier repos get no ruleset")
+        result.calls += fold_calls(owner, name, state.get("rulesets"), fold, notes)
+    else:
+        if checks:
+            notes.append("--check ignored: light-tier repos get no ruleset")
+        if fold:
+            notes.append("--fold-ruleset ignored: light-tier repos get no ruleset")
     return result
 
 
@@ -523,12 +649,18 @@ def materialize(calls: list[Call], directory: Path) -> None:
 
 
 def refuse_unsafe(call: Call) -> str | None:
-    """Reason a call must never run, or None. Blocks DELETE and non-api calls."""
+    """Reason a call must never run, or None.
+
+    Blocks non-api calls and every DELETE except the one fold_calls plans:
+    a call it marked, aimed at a single ruleset.
+    """
     if call.args[:1] != ["api"]:
         return "only `gh api` calls may run"
     for i, arg in enumerate(call.args):
         if arg.upper() == "DELETE" and call.args[i - 1] in ("-X", "--method"):
-            return "DELETE calls are never run"
+            if call.allow_delete and RULESET_PATH_RE.match(call.args[-1]):
+                continue
+            return "DELETE calls are never run, except the ruleset --fold-ruleset names"
     return None
 
 
@@ -608,7 +740,16 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         return result
 
     result["tier"] = state["tier"]
-    planned = plan(owner, repo, state, assets, state["terms"], args.check or [], args.pull_requests)
+    planned = plan(
+        owner,
+        repo,
+        state,
+        assets,
+        state["terms"],
+        args.check or [],
+        args.pull_requests,
+        args.fold_ruleset,
+    )
     result["notes"] = planned.notes
     result["calls"] = planned.calls
     if not planned.calls:
@@ -700,6 +841,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Set who may open pull requests: all, or collaborators-only (closed and "
             "issues-only repos). Omitted: the policy is left alone."
+        ),
+    )
+    parser.add_argument(
+        "--fold-ruleset",
+        metavar="NAME",
+        help=(
+            "Fold another ruleset on the default branch into protect-main: add the rule "
+            "types protect-main lacks, then delete the other ruleset. Omitted: no existing "
+            "ruleset is changed or deleted."
         ),
     )
     parser.add_argument(
