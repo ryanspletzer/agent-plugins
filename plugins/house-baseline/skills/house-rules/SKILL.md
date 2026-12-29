@@ -117,6 +117,9 @@ in other people's repos the project's conventions replace them (see Project rule
   Never merge a pull request or push to a default branch unless asked.
 - **Signing:** commits and tags are GPG-signed;
   never bypass signing or hooks (`--no-gpg-sign`, `--no-verify`).
+- **Git hooks:** a repo's `.pre-commit-config.yaml` runs its checks before each commit, through prek.
+  When a hook fails, fix what it reports and commit again.
+  What goes in the file is in the `repo-baseline` skill's standard files.
 - **GitHub Actions:** pin every action to a full commit SHA with a trailing version comment,
   set top-level `permissions: contents: read`,
   and set `persist-credentials: false` on checkout.

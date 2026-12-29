@@ -180,6 +180,7 @@ def test_workflow_text_is_empty_without_a_workflows_directory(
     ("term", "finding"),
     [
         (".editorconfig", "missing .editorconfig"),
+        (".pre-commit-config.yaml", "missing .pre-commit-config.yaml"),
         (".vscode/extensions.json", "missing .vscode/extensions.json"),
         ("protect-main", "no ruleset named protect-main"),
         ("allow_squash_merge", "allow_squash_merge is True, expected False"),
