@@ -15,6 +15,8 @@ Cursor (Grok Build), and the Antigravity CLI.
   the portable [Agent Plugins](https://agent-plugins.org) `plugin.json` at its root, which Codex and Copilot CLI read,
   and `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, and `.antigravity-plugin/plugin.json`.
   Beside them sit its icon (`assets/icon.png`) and its components (`skills/<skill>/SKILL.md`).
+- `plugins/house-baseline/hooks/` — the enforcement hooks Claude Code runs before each shell command,
+  and `claude-code.json`, the config that wires them.
 - `tests/<name>/` — pytest suites for a plugin's scripts, kept outside the plugin so installs stay lean.
 - `tests/marketplace/` — checks that the catalogs and manifests agree with each other.
 - `ruff.toml`, `Makefile` — one Python lint config and the verification targets.
@@ -38,6 +40,15 @@ Cursor (Grok Build), and the Antigravity CLI.
   A script may import only from its own plugin directory,
   because each tool installs a plugin as a self-contained copy.
 
+- Hook scripts are the exception: they are plain `python3`, standard library only,
+  because they run on every tool call and must keep working when uv does not.
+- A plugin's Claude Code hook config is named in `.claude-plugin/plugin.json` (`hooks`)
+  and is never `hooks/hooks.json` or a root `hooks.json`.
+  Codex and Cursor read the first and Antigravity the second, each in its own format,
+  so a default name would hand one tool's config to another.
+- `plugins/house-baseline/hooks/` is the source of truth for the enforcement hooks.
+  The home repo keeps byte-for-byte copies in `~/.agents/hooks` for the tools that do not load them from the plugin,
+  so change a hook here and copy it there.
 - All Markdown must pass `markdownlint-cli2` (config in `.markdownlint.yaml`):
   `npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules"`.
 - Use semantic line breaks (one sentence per line).

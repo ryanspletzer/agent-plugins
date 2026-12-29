@@ -11,6 +11,24 @@ Ryan Spletzer's house standards, as three skills an agent reads before it sets u
 Each skill is a short entry point plus reference files, so an agent loads only the topic in hand.
 Templates live in each skill's `assets/` directory.
 
+## Enforcement hooks
+
+In Claude Code the plugin also runs five hooks before every shell command.
+Each blocks one way of breaking the Python packaging rules in `house-rules` and names the command to use instead,
+so the rules hold in a session that never loaded the skill, including a cloud session.
+
+| Hook | Blocks |
+| ---- | ------ |
+| `check-pip-install.py` | `pip install`, in favor of `uv pip install`, `uv add`, or `uv tool install` |
+| `check-pipx.py` | `pipx`, in favor of `uvx` or `uv tool install` |
+| `check-uv-venv.py` | `python -m venv` and `virtualenv`, in favor of `uv venv` |
+| `check-uv-pytest.py` | bare `pytest`, in favor of `uv run pytest` |
+| `check-uv-cooldown.py` | `uvx`, `uv tool`, `uv run --with`, and `uv pip install` without `--exclude-newer "3 days"` |
+
+The hooks only block or stay silent; they never approve a command.
+They need `python3` on `PATH` and use only the standard library.
+Other tools do not load them from the plugin.
+
 ## Requirements
 
 - [`uv`](https://docs.astral.sh/uv/) on `PATH`, for the scripts.
