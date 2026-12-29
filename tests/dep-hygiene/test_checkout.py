@@ -9,6 +9,7 @@ checkout use it rather than a branch name that a detached HEAD does not have.
 import importlib.util
 import subprocess
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -22,7 +23,7 @@ SCRIPTS = [
 
 
 @pytest.fixture(scope="module")
-def checkout():
+def checkout() -> ModuleType:
     spec = importlib.util.spec_from_file_location("checkout", LIB)
     assert spec is not None
     assert spec.loader is not None
@@ -31,13 +32,13 @@ def checkout():
     return module
 
 
-def git(cwd, *args):
+def git(cwd: Path, *args: str) -> str:
     done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
     return done.stdout.strip()
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A repo on main with two commits."""
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -51,17 +52,19 @@ def repo(tmp_path, monkeypatch):
     return path
 
 
-def test_a_branch_is_saved_by_name(checkout, repo):
+def test_a_branch_is_saved_by_name(checkout: ModuleType, repo: Path) -> None:
     assert checkout.saved_checkout(repo) == ["main"]
 
 
-def test_a_detached_head_is_saved_as_its_commit(checkout, repo):
+def test_a_detached_head_is_saved_as_its_commit(checkout: ModuleType, repo: Path) -> None:
     first = git(repo, "rev-parse", "HEAD~1")
     git(repo, "switch", "--detach", first)
     assert checkout.saved_checkout(repo) == ["--detach", first]
 
 
-def test_a_detached_worktree_comes_back_to_its_commit(checkout, repo, tmp_path):
+def test_a_detached_worktree_comes_back_to_its_commit(
+    checkout: ModuleType, repo: Path, tmp_path: Path
+) -> None:
     worktree = tmp_path / "linked"
     first = git(repo, "rev-parse", "HEAD~1")
     git(repo, "worktree", "add", "--detach", str(worktree), first)
@@ -78,13 +81,15 @@ def test_a_detached_worktree_comes_back_to_its_commit(checkout, repo, tmp_path):
     assert checkout.saved_checkout(repo) == ["main"]
 
 
-def test_a_repo_without_a_commit_on_a_detached_head_raises(checkout, tmp_path):
+def test_a_repo_without_a_commit_on_a_detached_head_raises(
+    checkout: ModuleType, tmp_path: Path
+) -> None:
     with pytest.raises(subprocess.CalledProcessError):
         checkout.saved_checkout(tmp_path)
 
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
-def test_scripts_save_the_checkout_with_the_shared_module(script):
+def test_scripts_save_the_checkout_with_the_shared_module(script: Path) -> None:
     text = script.read_text()
     assert "saved_checkout(" in text
     assert "--abbrev-ref" not in text

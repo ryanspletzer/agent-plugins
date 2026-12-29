@@ -6,11 +6,14 @@ against a local bare origin in a temp directory, with the GitHub lookups and
 ``gh`` stubbed, so nothing here touches the network or a real clone.
 """
 
+import argparse
 import importlib.util
 import json
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -26,7 +29,7 @@ EXIT_THREE = [sys.executable, "-c", "import sys; print('boom'); sys.exit(3)"]
 
 
 @pytest.fixture(scope="module")
-def fleet():
+def fleet() -> ModuleType:
     spec = importlib.util.spec_from_file_location("open_fleet_prs", SCRIPT)
     assert spec is not None
     assert spec.loader is not None
@@ -38,7 +41,7 @@ def fleet():
 # --- Pure decisions -------------------------------------------------------
 
 
-def blocked(fleet, **overrides):
+def blocked(fleet: ModuleType, **overrides: object) -> list[str]:
     values = {
         "message": MESSAGE,
         "pr_body": "What.\n",
@@ -52,7 +55,7 @@ def blocked(fleet, **overrides):
     return fleet.evaluate(**values)
 
 
-def test_a_ready_run_is_not_blocked(fleet):
+def test_a_ready_run_is_not_blocked(fleet: ModuleType) -> None:
     assert blocked(fleet) == []
 
 
@@ -69,17 +72,17 @@ def test_a_ready_run_is_not_blocked(fleet):
         ({"wanted": ["a", "zzz"]}, "zzz"),
     ],
 )
-def test_blocked_reasons(fleet, overrides, fragment):
+def test_blocked_reasons(fleet: ModuleType, overrides: dict[str, object], fragment: str) -> None:
     reasons = blocked(fleet, **overrides)
     assert len(reasons) == 1, reasons
     assert fragment in reasons[0]
 
 
-def test_no_house_rules_skips_the_format_checks(fleet):
+def test_no_house_rules_skips_the_format_checks(fleet: ModuleType) -> None:
     assert blocked(fleet, house=False, branch="whatever", message="Add a marker\n") == []
 
 
-def test_select_names(fleet):
+def test_select_names(fleet: ModuleType) -> None:
     assert fleet.select_names(["b", "a", "c"], []) == ["a", "b", "c"]
     assert fleet.select_names(["b", "a", "c"], ["c", "a"]) == ["a", "c"]
 
@@ -96,17 +99,17 @@ def test_select_names(fleet):
         ({"branch_remote": True}, "exists on origin"),
     ],
 )
-def test_skip_reasons(fleet, overrides, fragment):
+def test_skip_reasons(fleet: ModuleType, overrides: dict[str, object], fragment: str) -> None:
     facts = {**fleet.empty_facts(), "origin": URL, "origin_owner": "RyanSpletzer", **overrides}
     assert fragment in fleet.skip_reason(facts, "ryanspletzer", BRANCH)
 
 
-def test_an_owned_repo_is_visited(fleet):
+def test_an_owned_repo_is_visited(fleet: ModuleType) -> None:
     facts = {**fleet.empty_facts(), "origin": URL, "origin_owner": "RyanSpletzer"}
     assert fleet.skip_reason(facts, "ryanspletzer", BRANCH) is None
 
 
-def test_build_commands(fleet):
+def test_build_commands(fleet: ModuleType) -> None:
     commands = fleet.build_commands(BRANCH, "chore: x", "/m", "/b", URL, draft=True)
     assert [argv[:2] for argv in commands] == [
         ["git", "switch"],
@@ -121,14 +124,14 @@ def test_build_commands(fleet):
     assert "--draft" not in fleet.build_commands(BRANCH, "chore: x", "/m", "/b", URL, False)[3]
 
 
-def test_exit_codes(fleet):
+def test_exit_codes(fleet: ModuleType) -> None:
     assert fleet.exit_code({"blocked": ["x"], "repos": []}) == 2
     assert fleet.exit_code({"blocked": [], "repos": [{"outcome": "FAILED"}]}) == 1
     outcomes = ["OPENED", "WOULD_OPEN", "UNCHANGED", "SKIPPED"]
     assert fleet.exit_code({"blocked": [], "repos": [{"outcome": o} for o in outcomes]}) == 0
 
 
-def test_the_command_is_everything_after_the_separator(fleet):
+def test_the_command_is_everything_after_the_separator(fleet: ModuleType) -> None:
     args = fleet.parse_args(
         ["--branch", BRANCH, "--message-file", "m", "--pr-body-file", "b", "--", "sed", "-i", "x"]
     )
@@ -139,13 +142,13 @@ def test_the_command_is_everything_after_the_separator(fleet):
 # --- The worktree flow, with real git ------------------------------------
 
 
-def git(cwd, *args):
+def git(cwd: Path, *args: str) -> str:
     done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
     return done.stdout.strip()
 
 
 @pytest.fixture
-def world(fleet, tmp_path, monkeypatch):
+def world(fleet: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """A git root holding one clone of a local bare origin, and the run's files."""
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -173,7 +176,7 @@ def world(fleet, tmp_path, monkeypatch):
 
     gh_calls = []
 
-    def fake_gh(args, cwd=None):
+    def fake_gh(args: list[str], cwd: str | None = None) -> subprocess.CompletedProcess[str]:
         gh_calls.append(args)
         if args[:2] == ["repo", "view"]:
             repo = {
@@ -189,7 +192,7 @@ def world(fleet, tmp_path, monkeypatch):
     # A local path is not a GitHub URL, so name the owner the URL would give.
     monkeypatch.setattr(fleet.open_pr, "origin_owner", lambda url: "ryanspletzer")
 
-    def argv(*command, apply=False):
+    def argv(*command: str, apply: bool = False) -> argparse.Namespace:
         base = ["--git-root", str(root), "--branch", BRANCH]
         base += ["--message-file", str(message), "--pr-body-file", str(body)]
         if apply:
@@ -199,7 +202,7 @@ def world(fleet, tmp_path, monkeypatch):
     return {"clone": clone, "origin": origin, "argv": argv, "gh_calls": gh_calls}
 
 
-def assert_clone_untouched(world):
+def assert_clone_untouched(world: dict[str, Any]) -> None:
     clone = world["clone"]
     assert git(clone, "symbolic-ref", "--short", "HEAD") == "main"
     assert (clone / "README.md").read_text() == "demo, edited locally\n"
@@ -208,7 +211,9 @@ def assert_clone_untouched(world):
     assert git(clone, "worktree", "list", "--porcelain").count("worktree ") == 1
 
 
-def test_dry_run_reports_the_change_and_leaves_nothing(fleet, world):
+def test_dry_run_reports_the_change_and_leaves_nothing(
+    fleet: ModuleType, world: dict[str, Any]
+) -> None:
     result = fleet.run(world["argv"](*WRITE_MARKER))
     assert result["blocked"] == []
     [repo] = result["repos"]
@@ -221,7 +226,7 @@ def test_dry_run_reports_the_change_and_leaves_nothing(fleet, world):
     assert fleet.exit_code(result) == 0
 
 
-def test_apply_commits_pushes_and_opens(fleet, world):
+def test_apply_commits_pushes_and_opens(fleet: ModuleType, world: dict[str, Any]) -> None:
     result = fleet.run(world["argv"](*WRITE_MARKER, apply=True))
     [repo] = result["repos"]
     assert repo["outcome"] == "OPENED", repo
@@ -236,21 +241,21 @@ def test_apply_commits_pushes_and_opens(fleet, world):
     assert create[create.index("--title") + 1] == "chore: add a marker file"
 
 
-def test_a_second_apply_skips_the_repo(fleet, world):
+def test_a_second_apply_skips_the_repo(fleet: ModuleType, world: dict[str, Any]) -> None:
     fleet.run(world["argv"](*WRITE_MARKER, apply=True))
     [repo] = fleet.run(world["argv"](*WRITE_MARKER, apply=True))["repos"]
     assert repo["outcome"] == "SKIPPED"
     assert "already exists" in repo["reason"]
 
 
-def test_a_command_that_changes_nothing(fleet, world):
+def test_a_command_that_changes_nothing(fleet: ModuleType, world: dict[str, Any]) -> None:
     [repo] = fleet.run(world["argv"](*DO_NOTHING, apply=True))["repos"]
     assert repo["outcome"] == "UNCHANGED"
     assert_clone_untouched(world)
     assert git(world["clone"], "branch", "--list", BRANCH) == ""
 
 
-def test_a_failing_command(fleet, world):
+def test_a_failing_command(fleet: ModuleType, world: dict[str, Any]) -> None:
     result = fleet.run(world["argv"](*EXIT_THREE, apply=True))
     [repo] = result["repos"]
     assert repo["outcome"] == "FAILED"
@@ -260,10 +265,12 @@ def test_a_failing_command(fleet, world):
     assert fleet.exit_code(result) == 1
 
 
-def test_a_failed_commit_removes_the_empty_branch(fleet, world, monkeypatch):
+def test_a_failed_commit_removes_the_empty_branch(
+    fleet: ModuleType, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     real_git = fleet.open_pr.run_git
 
-    def failing_commit(args, cwd=None):
+    def failing_commit(args: list[str], cwd: str | None = None) -> subprocess.CompletedProcess[str]:
         if args[0] == "commit":
             return subprocess.CompletedProcess(args, 1, "", "signing failed")
         return real_git(args, cwd)
@@ -277,10 +284,12 @@ def test_a_failed_commit_removes_the_empty_branch(fleet, world, monkeypatch):
     assert git(world["clone"], "branch", "--list", BRANCH) == ""
 
 
-def test_a_failed_push_keeps_the_local_branch(fleet, world, monkeypatch):
+def test_a_failed_push_keeps_the_local_branch(
+    fleet: ModuleType, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     real_git = fleet.open_pr.run_git
 
-    def failing_push(args, cwd=None):
+    def failing_push(args: list[str], cwd: str | None = None) -> subprocess.CompletedProcess[str]:
         if args[0] == "push":
             return subprocess.CompletedProcess(args, 1, "", "rejected")
         return real_git(args, cwd)
@@ -293,14 +302,16 @@ def test_a_failed_push_keeps_the_local_branch(fleet, world, monkeypatch):
     assert_clone_untouched(world)
 
 
-def test_a_repo_of_another_owner_is_skipped_without_asking_github(fleet, world, monkeypatch):
+def test_a_repo_of_another_owner_is_skipped_without_asking_github(
+    fleet: ModuleType, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(fleet.open_pr, "origin_owner", lambda url: "someone-else")
     [repo] = fleet.run(world["argv"](*WRITE_MARKER, apply=True))["repos"]
     assert repo["outcome"] == "SKIPPED"
     assert world["gh_calls"] == []
 
 
-def test_report_lists_each_repo_and_the_counts(fleet):
+def test_report_lists_each_repo_and_the_counts(fleet: ModuleType) -> None:
     result = {
         "branch": BRANCH,
         "subject": "chore: add a marker file",
@@ -318,10 +329,12 @@ def test_report_lists_each_repo_and_the_counts(fleet):
     assert fleet.format_report({"blocked": ["nope"]}) == "BLOCKED\n  blocked: nope"
 
 
-def test_apply_opens_over_rest_when_graphql_is_refused(fleet, world, monkeypatch):
+def test_apply_opens_over_rest_when_graphql_is_refused(
+    fleet: ModuleType, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = []
 
-    def cloud_gh(args, cwd=None):
+    def cloud_gh(args: list[str], cwd: str | None = None) -> subprocess.CompletedProcess[str]:
         calls.append(args)
         if args[0] != "api":
             refusal = "HTTP 403: GitHub GraphQL is not available from Claude Code sessions"
