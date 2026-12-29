@@ -80,7 +80,7 @@ Every repo lists these base extensions, whatever its language:
 
 Add the project's own on top:
 language support, linters, formatters, debuggers, and framework tools
-(for example `davidanson.vscode-markdownlint`, `ms-python.python`, `charliermarsh.ruff`).
+(for example `davidanson.vscode-markdownlint`, `ms-python.python`, `charliermarsh.ruff`, `astral-sh.ty`).
 
 ## Gated tier adds
 
