@@ -1,5 +1,7 @@
 # agent-plugins
 
+[![CI](https://github.com/ryanspletzer/agent-plugins/actions/workflows/ci.yml/badge.svg)](https://github.com/ryanspletzer/agent-plugins/actions/workflows/ci.yml)
+
 Ryan Spletzer's plugin marketplace for AI coding agents.
 One repository serves Claude (claude.ai, Claude Code, cloud sessions),
 OpenAI Codex CLI, GitHub Copilot CLI, Cursor (Grok Build), and the Antigravity CLI.
