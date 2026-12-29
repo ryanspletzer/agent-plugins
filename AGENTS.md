@@ -20,7 +20,8 @@ Cursor (Grok Build), and the Antigravity CLI.
 - `tests/<name>/` — pytest suites for a plugin's scripts, kept outside the plugin so installs stay lean.
 - `tests/marketplace/` — checks that the catalogs and manifests agree with each other.
 - `ruff.toml`, `Makefile` — one Python lint config and the verification targets.
-- `.github/workflows/ci.yml` — markdownlint, actionlint, ruff, pytest, and `claude plugin validate`.
+- `.github/workflows/ci.yml` — markdownlint, actionlint, zizmor, typos, a betterleaks history scan,
+  ruff, pytest, and `claude plugin validate`.
 - `.github/workflows/close-outside-contributions.yml` — closes outside issues; the repo is closed to contributions.
   It is a byte-for-byte copy of the `repo-baseline` asset, so change the asset and copy it here.
 
@@ -30,6 +31,9 @@ Cursor (Grok Build), and the Antigravity CLI.
 - Lint and format check: `make lint`.
 - Tests: `make test`.
 - Markdown: `make docs`.
+- Workflow audit: `make audit` (zizmor, config in `.github/zizmor.yml`).
+- Spelling: `make spell` (typos, config in `.typos.toml`).
+- Secret scan of the git history: `make secrets` (betterleaks).
 - Plugin validation: `make validate` (Claude Code's validator, pinned in the `Makefile`).
 - Antigravity's validator: `make validate-agy`.
   It needs `agy` on `PATH` and is not part of `make check`, because CI has no pinned way to install it.
