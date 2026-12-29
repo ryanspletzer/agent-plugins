@@ -15,8 +15,9 @@ Follow them for the rest of the session once this skill is loaded.
 The global agent instructions on Ryan's machines only point here.
 
 Where a rule names another skill (`repo-baseline`, `code-baseline`), that skill is in this plugin.
-On Ryan's machines enforcement hooks block some wrong commands;
-where they are absent nothing does, so follow the written rule yourself.
+Enforcement hooks block some wrong commands:
+this plugin ships them for Claude Code, and Ryan's machines wire them into other tools.
+Where they are absent nothing does, so follow the written rule yourself.
 
 ## Project rules
 
@@ -187,7 +188,8 @@ Use `uv run` (`uv run --script <file>` for standalone scripts,
 which carry PEP 723 inline metadata and a `uv run --script` shebang).
 A standard-library one-liner may use `python3` directly (`python3 -c`, or code piped on stdin),
 since it installs nothing and needs no project environment.
-The other exception is the enforcement hooks in `~/.agents/hooks` on Ryan's machines,
+The other exception is the enforcement hooks,
+in this plugin's `hooks/` directory and in `~/.agents/hooks` on Ryan's machines,
 which stay on `python3` because they run on every tool call
 and must keep working when uv does not.
 

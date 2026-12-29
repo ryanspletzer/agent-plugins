@@ -12,5 +12,6 @@
     "repository",
     "conventions",
     "tooling"
-  ]
+  ],
+  "hooks": "./hooks/claude-code.json"
 }
