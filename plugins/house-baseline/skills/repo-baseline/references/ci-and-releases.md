@@ -33,7 +33,7 @@ In addition:
 
 | Language | Tools |
 | -------- | ----- |
-| Python | uv for everything, never bare `python3`; `uv run pytest`; ruff or black, and mypy, as the repo already uses |
+| Python | uv for everything, never bare `python3`; `uv run pytest`; ruff or black as the repo already uses, and ty |
 | PowerShell | PSScriptAnalyzer and Pester, installed with `Install-PSResource` |
 | Shell | shellcheck |
 | Markdown | markdownlint-cli2 |

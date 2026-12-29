@@ -61,11 +61,18 @@ Packaging and invocation rules (uv only, no bare `python`) live in the house rul
 - Ruff can add most missing return types itself:
   `uv run ruff check --select ANN --fix --unsafe-fixes .`, then read the diff.
   Parameter types are written by hand.
-- Packages and services are also type-checked with mypy: `uv run mypy <package>`.
-  Ruff checks that a hint is present; mypy checks that it is right.
-- New projects set `strict = true`; an existing project may tighten gradually.
-- Standalone scripts and tests need no mypy run.
-- Pass pydantic `Field` defaults by keyword (`default=`), so mypy sees them.
+- Packages and services are also type-checked with ty: `uv run ty check <package>`.
+  Ruff checks that a hint is present; ty checks that it is right.
+  ty is the house type checker and Python language server:
+  it replaces mypy, pyright, and basedpyright, so do not add any of them to a repo or an editor config.
+- ty is a dev dependency (`uv add --dev ty`), so the lockfile fixes the version CI and every machine run.
+- Configure it under `[tool.ty]` in `pyproject.toml`.
+  Set `error-on-warning = true` under `[tool.ty.terminal]`, so a warning fails the check the same as an error.
+- Silence a single finding with `# ty: ignore[<rule>]` and a reason, never a bare `# type: ignore`.
+- Standalone scripts and tests need no ty run.
+- When moving a repo off mypy or pyright, remove its configuration (`[tool.mypy]`, `[tool.pyright]`,
+  `pyrightconfig.json`), its dependency, any `types-*` stub packages ty does not need,
+  and the `ms-python.mypy-type-checker` extension in the same pull request.
 
 ## Tests
 
@@ -75,5 +82,5 @@ Packaging and invocation rules (uv only, no bare `python`) live in the house rul
 
 ## CI
 
-Run ruff check, ruff format check, mypy (where required), pytest, and `pip-audit`, each as its own job
+Run ruff check, ruff format check, ty (where required), pytest, and `pip-audit`, each as its own job
 feeding the `CI Summary` job described in `repo-baseline`.
