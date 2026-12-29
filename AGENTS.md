@@ -47,8 +47,8 @@ Cursor (Grok Build), and the Antigravity CLI.
   Codex and Cursor read the first and Antigravity the second, each in its own format,
   so a default name would hand one tool's config to another.
 - `plugins/house-baseline/hooks/` is the source of truth for the enforcement hooks.
-  The home repo keeps byte-for-byte copies in `~/.agents/hooks` for the tools that do not load them from the plugin,
-  so change a hook here and copy it there.
+  Codex, Cursor, and Antigravity do not load them from the plugin and run them from `~/.agents/hooks`;
+  the home repo's `sync-agent-plugins` skill copies them there, so change a hook here and run that skill.
 - All Markdown must pass `markdownlint-cli2` (config in `.markdownlint.yaml`):
   `npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules"`.
 - Use semantic line breaks (one sentence per line).
