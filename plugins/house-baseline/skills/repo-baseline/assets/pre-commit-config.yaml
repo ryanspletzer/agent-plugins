@@ -37,7 +37,8 @@ repos:
         entry: betterleaks fs --redact --no-banner
 
       # Gated tier only; a repo without workflows deletes the hooks below.
-      # Each runs the command CI runs for that check.
+      # Each is a check CI runs. markdownlint-cli2 gets the staged files, not a
+      # glob, which in a working clone would also match ignored files.
       - id: typos
         name: typos
         language: python
@@ -49,9 +50,8 @@ repos:
         name: markdownlint-cli2
         language: node
         additional_dependencies: [markdownlint-cli2@0.24.2]
-        entry: markdownlint-cli2 "**/*.md" "#node_modules"
+        entry: markdownlint-cli2
         types: [markdown]
-        pass_filenames: false
 
       - id: zizmor
         name: zizmor
