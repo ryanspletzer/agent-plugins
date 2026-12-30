@@ -3,8 +3,9 @@ name: merge-dependabot-prs
 description: >-
   Merge every open Dependabot PR across github.com/ryanspletzer repos whose
   deterministic verdict is READY, using the merge method each repo allows,
-  and verify each merge. Use when asked to merge ready or green Dependabot
-  PRs.
+  and verify each merge.
+  Use only when the user explicitly asks to merge Dependabot PRs.
+  A remark that they are ready, green, or needed by some date is not that request.
 ---
 
 # Merge Dependabot PRs
