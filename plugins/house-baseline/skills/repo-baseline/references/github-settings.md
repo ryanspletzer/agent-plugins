@@ -104,6 +104,14 @@ Public repos, with values in `assets/repo-security-public.json`:
   A repo that needs a custom build or query suite carries a workflow using `github/codeql-action` instead;
   the checker accepts either.
 
+Private repos, both tiers:
+
+- Dependabot alerts and Dependabot security updates are on.
+  Turning alerts on also turns on the dependency graph, which public repos always have.
+- The checker reads both, and `apply_repo_baseline.py` turns them on, alerts first.
+- Secret scanning, private vulnerability reporting, and CodeQL stay public-only:
+  GitHub Free does not offer them on private repos.
+
 Gated repos, public or private:
 
 - The default `GITHUB_TOKEN` permission is read-only.
@@ -121,6 +129,39 @@ gh api -X PATCH "repos/OWNER/REPO/code-scanning/default-setup" -f state=configur
 gh api -X PUT "repos/OWNER/REPO/actions/permissions/workflow" \
   -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
 ```
+
+## Settings no script covers
+
+GitHub exposes none of these through the REST or GraphQL API (as of 2026-12-30),
+so neither script reads or sets them, and the checker names them on its last line.
+Move each into the scripts once an API field exists.
+Commit comments, above, is the other one.
+
+Per repo, under **Settings > Advanced Security**:
+
+- **Grouped security updates** is on, so one pull request carries every security fix for an ecosystem.
+  The `groups` block in `assets/dependabot.yml` has no `applies-to`,
+  so it groups version updates only and does not replace this setting.
+- **Malware alerts** is on in every repo.
+  The advisories are mostly for npm today, so it reports little elsewhere, and it costs nothing.
+- **Automatic dependency submission** is off.
+  It runs an Actions job to resolve dependencies for ecosystems without a lockfile;
+  repos here commit lockfiles, which the dependency graph already reads.
+- **Dependabot auto-triage rules** stay off unless alert noise in a repo calls for the preset.
+- **Dependabot version updates** come from the repo's `.github/dependabot.yml`
+  (see `ci-and-releases.md`), never from the **Create dependabot.yml** button.
+- **Runner type** stays on the standard GitHub runner.
+
+Account-wide, under **Settings > Code security** on the account (set 2026-12-30):
+
+- **Automatically enable for new repositories** is checked for the dependency graph, Dependabot alerts,
+  Dependabot security updates, grouped security updates, and malware alerts,
+  so a new private repo is covered before the apply script first runs on it.
+- It is unchecked for private vulnerability reporting, which the apply script sets when a repo goes public,
+  and for Dependabot on self-hosted runners.
+- Those checkboxes cover new repos only.
+  For existing repos, the apply script turns on alerts and security updates;
+  grouped security updates and malware alerts need **Enable all** on that page, or the per-repo switch.
 
 ## Labels
 

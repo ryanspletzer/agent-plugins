@@ -29,6 +29,9 @@ Notes (printed as `note: ...`, never counted as drift):
   - rulesets unavailable on the account's plan (private repo, GitHub Free)
   - an empty repo (no files on the default branch)
 
+Some settings have no API and are never checked; the last line of the report
+names them, and `references/github-settings.md` says what each should be.
+
 Exit codes: 0 no drift, 1 drift found, 2 usage or gh errors.
 """
 
@@ -70,6 +73,12 @@ CI_CONFIG_FILES = {
     ".github/zizmor.yml": ["zizmor.yml"],
     ".typos.toml": ["typos.toml", "_typos.toml"],
 }
+# Settings GitHub exposes through no API, so no check here can cover them.
+UNCHECKED = (
+    "Not checked (no API; see references/github-settings.md): "
+    "grouped security updates, malware alerts, automatic dependency submission, "
+    "commit comments, and the account's defaults for new repositories."
+)
 CODEQL_ACTION = "github/codeql-action"
 # zizmor audits workflows, so CodeQL's `actions` language alone asks for nothing.
 CODEQL_SKIPPED_LANGUAGES = {"actions"}
@@ -344,6 +353,36 @@ def check_actions_permissions(owner: str, name: str) -> list[str]:
     return msgs
 
 
+def dependabot_alerts_finding(owner: str, name: str) -> str | None:
+    """Dependabot alerts are on: the GET answers 204, or 404 when they are off."""
+    try:
+        gh_get(f"repos/{owner}/{name}/vulnerability-alerts")
+    except GhError as err:
+        if err.status == 404:
+            return "Dependabot alerts disabled"
+        return f"could not read Dependabot alerts ({describe(err)})"
+    return None
+
+
+def check_private_dependabot(owner: str, name: str) -> list[str]:
+    """Private repos: Dependabot alerts and security updates are on.
+
+    A private repo's object carries no security_and_analysis on GitHub Free,
+    so security updates are read from their own endpoint.
+    """
+    msgs: list[str] = []
+    finding = dependabot_alerts_finding(owner, name)
+    if finding:
+        msgs.append(finding)
+    try:
+        fixes = gh_json(f"repos/{owner}/{name}/automated-security-fixes")
+        if (fixes or {}).get("enabled") is not True:
+            msgs.append("Dependabot security updates disabled")
+    except GhError as err:
+        msgs.append(f"could not read Dependabot security updates ({describe(err)})")
+    return msgs
+
+
 def check_public(
     owner: str,
     name: str,
@@ -363,13 +402,9 @@ def check_public(
             if have != want["status"]:
                 msgs.append(f"{feature} is {have!r}, expected {want['status']!r}")
 
-    try:
-        gh_get(f"repos/{owner}/{name}/vulnerability-alerts")
-    except GhError as err:
-        if err.status == 404:
-            msgs.append("Dependabot alerts disabled")
-        else:
-            msgs.append(f"could not read Dependabot alerts ({describe(err)})")
+    finding = dependabot_alerts_finding(owner, name)
+    if finding:
+        msgs.append(finding)
 
     try:
         pvr = gh_json(f"repos/{owner}/{name}/private-vulnerability-reporting")
@@ -705,6 +740,8 @@ def scan_repo(
             finding = f"could not read CodeQL default setup ({describe(err)})"
         if finding:
             findings.append(finding)
+    else:
+        findings += check_private_dependabot(owner, name)
 
     if "AGENTS.md" in paths and any(not f.startswith(NOTE_PREFIX) for f in findings):
         try:
@@ -815,6 +852,7 @@ def main() -> None:
 
     print()
     print(f"Checked {len(selected)} repo(s); {drifted} with drift; {total} finding(s)")
+    print(UNCHECKED)
     sys.exit(1 if drifted else 0)
 
 

@@ -57,7 +57,9 @@ RULESET_PATH_RE = re.compile(r"^repos/[^/]+/[^/]+/rulesets/\d+$")
 OUT_OF_SCOPE = (
     "out of scope (run the checker): standard files, Dependabot config, labels, "
     "default branch name, description and topics. The pull request creation policy "
-    "is changed only when --pull-requests is passed."
+    "is changed only when --pull-requests is passed. No API sets grouped security "
+    "updates, malware alerts, automatic dependency submission, or commit comments; "
+    "see references/github-settings.md."
 )
 
 
@@ -112,7 +114,8 @@ def read_state(owner: str, name: str) -> dict[str, Any]:
     """Read the repo's current state with GETs only; raise StateError on failure.
 
     Returns {"repo": object, "tier": str, "workflows": bool, "terms": [...],
-    "vuln_alerts": bool|None, "pvr": bool|None, "code_scanning": str|None,
+    "vuln_alerts": bool|None, "security_updates": bool|None (private repos),
+    "pvr": bool|None, "code_scanning": str|None,
     "workflow_perms": dict|None,
     "rulesets": {"available": bool, "protect_main": dict|None,
     "others": [names], "findings": [str]}|None}.
@@ -139,14 +142,17 @@ def read_details(owner: str, repo: dict[str, Any]) -> dict[str, Any]:
             "workflows": workflows,
             "tier": tier_for(repo, workflows),
             "terms": read_exception_terms(owner, name),
-            "vuln_alerts": None,
+            "vuln_alerts": read_vuln_alerts(owner, name),
+            "security_updates": None,
             "pvr": None,
             "code_scanning": None,
             "workflow_perms": None,
             "rulesets": None,
         }
+        if not is_public:
+            fixes = checker.gh_json(f"repos/{owner}/{name}/automated-security-fixes")
+            state["security_updates"] = (fixes or {}).get("enabled") is True
         if is_public:
-            state["vuln_alerts"] = read_vuln_alerts(owner, name)
             pvr = checker.gh_json(f"repos/{owner}/{name}/private-vulnerability-reporting")
             state["pvr"] = (pvr or {}).get("enabled") is True
             # The checker's finding, or None when CodeQL is on or does not apply.
@@ -385,6 +391,34 @@ def public_calls(
             calls.append(
                 Call(["api", "-X", "PATCH", path, "-f", "state=configured"], "CodeQL default setup")
             )
+    return calls
+
+
+def private_calls(
+    owner: str,
+    name: str,
+    state: dict[str, Any],
+    terms: list[str],
+    notes: list[str],
+) -> list[Call]:
+    """Calls for a private repo's Dependabot alerts and security updates.
+
+    Alerts go first, because security updates depend on them.
+    Turning alerts on also turns on the dependency graph.
+    """
+    calls: list[Call] = []
+    wanted = (
+        ("vuln_alerts", "Dependabot alerts", "vulnerability-alerts"),
+        ("security_updates", "Dependabot security updates", "automated-security-fixes"),
+    )
+    for key, label, endpoint in wanted:
+        if state.get(key) is not False:
+            continue
+        finding = f"{label} disabled"
+        if is_excepted(finding, terms):
+            notes.append(f"skipped (excepted in AGENTS.md): {finding}")
+        else:
+            calls.append(Call(["api", "-X", "PUT", f"repos/{owner}/{name}/{endpoint}"], label))
     return calls
 
 
@@ -677,6 +711,8 @@ def plan(
         result.calls.append(call)
     if is_public_repo(repo):
         result.calls += public_calls(owner, name, repo, state, assets["security"], terms, notes)
+    else:
+        result.calls += private_calls(owner, name, state, terms, notes)
     if tier == "gated":
         call = workflow_permissions_call(
             owner, name, state.get("workflow_perms") or {}, terms, notes
