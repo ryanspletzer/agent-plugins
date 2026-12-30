@@ -87,6 +87,7 @@ Packaging and invocation rules (uv only, no bare `python`) live in the house rul
 - pytest, run as `uv run pytest`, with tests in `tests/` beside the package.
 - Mark slow suites (`integration`, `e2e`) and keep the default run fast.
 - Services report coverage (`--cov`); there is no fixed threshold.
+- Parsers and validators get Hypothesis property tests; `testing.md` says when, and when Atheris fits.
 
 ## CI
 
