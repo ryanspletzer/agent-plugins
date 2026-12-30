@@ -3,7 +3,8 @@ name: update-uv-pins
 description: >-
   Bump UV_VERSION and astral-sh/setup-uv pins in GitHub Actions workflows,
   and the uv image tag in Dockerfiles, across local repos, one PR per affected repo.
-  Use when asked to update or bump uv pins.
+  Use only when the user explicitly asks to update or bump uv pins.
+  A remark that a pin is old or behind, or that uv has a new release, is not that request.
 ---
 
 # Update uv Pins

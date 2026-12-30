@@ -3,7 +3,8 @@ name: refresh-uv-locks
 description: >-
   Refresh stale uv.lock files across local repos with `uv lock --upgrade`
   and open one PR per affected repo listing every moved package.
-  Use when asked to refresh, upgrade, or regenerate uv lockfiles.
+  Use only when the user explicitly asks to refresh, upgrade, or regenerate uv lockfiles.
+  A remark that lockfiles are stale, old, or due for a refresh is not that request.
 ---
 
 # Refresh uv Locks
