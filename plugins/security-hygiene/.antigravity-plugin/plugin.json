@@ -1,0 +1,18 @@
+{
+  "name": "security-hygiene",
+  "version": "1.0.0",
+  "description": "Security alert triage across GitHub repos: open code scanning alerts, CodeQL's included, most severe first",
+  "logo": "assets/icon.png",
+  "author": {
+    "name": "Ryan Spletzer"
+  },
+  "homepage": "https://github.com/ryanspletzer/agent-plugins/tree/main/plugins/security-hygiene",
+  "repository": "https://github.com/ryanspletzer/agent-plugins",
+  "license": "Unlicense",
+  "keywords": [
+    "security",
+    "code-scanning",
+    "codeql",
+    "github"
+  ]
+}
