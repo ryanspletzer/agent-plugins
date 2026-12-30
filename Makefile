@@ -10,8 +10,9 @@
 #   make validate      Claude Code's plugin validator
 #   make validate-agy  Antigravity's plugin validator (not in check: CI has no agy)
 
-# hypothesis drives the property tests (tests/**/test_*_properties.py).
-PYTEST = uv run --no-project --exclude-newer "3 days" --with pytest --with hypothesis pytest
+# hypothesis drives the property tests (tests/**/test_*_properties.py);
+# pyyaml reads skill frontmatter in tests/marketplace.
+PYTEST = uv run --no-project --exclude-newer "3 days" --with pytest --with hypothesis --with pyyaml pytest
 # Pinned so a new ruff release cannot change findings or formatting unasked.
 RUFF = uvx --exclude-newer "3 days" ruff@0.17.6
 # Pinned for the same reason; .npmrc holds the cool-down that npx applies.

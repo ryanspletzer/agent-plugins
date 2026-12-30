@@ -2,7 +2,8 @@
 
 Each tool reads its own catalog and manifest, so the same facts are written down
 several times. These tests fail when the copies drift apart, when a portable
-manifest breaks the Agent Plugins schema, or when a plugin lacks its icon.
+manifest breaks the Agent Plugins schema, when a plugin lacks its icon or its
+license, or when a skill breaks the Agent Skills limits.
 """
 
 import json
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 PLUGINS = REPO / "plugins"
@@ -46,6 +48,16 @@ SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 ICON = "assets/icon.png"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_SKILL_LINES = 500
+# After a compaction Claude Code re-attaches an invoked skill cut to 20,000
+# characters. Bytes are the stricter measure for text that is not all ASCII.
+MAX_SKILL_BYTES = 20_000
+# Agent Skills (https://agentskills.io/specification).
+SKILL_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+MAX_SKILL_NAME = 64
+MAX_SKILL_DESCRIPTION = 1024
+# Everything in a skill directory is installed beside SKILL.md, where an agent
+# can read it as instructions, so only what the skill uses belongs there.
+SKILL_ENTRIES = {"SKILL.md", "scripts", "references", "assets"}
 
 
 def read(path: Path) -> dict[str, Any]:
@@ -145,6 +157,24 @@ def test_readme_has_the_install_line(name: str) -> None:
     assert f"/plugin install {name}@{MARKETPLACE}" in readme
 
 
+@pytest.mark.parametrize("name", NAMES)
+def test_license(name: str) -> None:
+    # Each tool installs a plugin as a copy of its own directory, so the root
+    # LICENSE never reaches the user.
+    text = (PLUGINS / name / "LICENSE").read_text()
+    assert text.strip()
+    if manifest(name)["license"] == "Unlicense":
+        assert text == (REPO / "LICENSE").read_text()
+
+
+def test_renames_point_at_listed_plugins() -> None:
+    # A published name is what installs are keyed on. A rename is recorded
+    # here so Claude Code moves them, and an old name is never reused.
+    renames = read(CLAUDE_CATALOG).get("renames", {})
+    assert not set(renames) & set(NAMES)
+    assert set(renames.values()) <= set(NAMES)
+
+
 SKILLS = sorted(PLUGINS.glob("*/skills/*/SKILL.md"))
 
 
@@ -153,9 +183,20 @@ def test_skill(skill: Path) -> None:
     text = skill.read_text()
     match = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
     assert match, "no frontmatter"
-    frontmatter = match.group(1)
-    name = re.search(r"^name:\s*(\S+)\s*$", frontmatter, re.MULTILINE)
-    assert name, "no name"
-    assert name.group(1) == skill.parent.name
-    assert re.search(r"^description:", frontmatter, re.MULTILINE)
+    frontmatter = yaml.safe_load(match.group(1))
+    assert isinstance(frontmatter, dict), "frontmatter is not a mapping"
+
+    name = frontmatter.get("name")
+    assert isinstance(name, str), "no name"
+    assert name == skill.parent.name
+    assert SKILL_NAME.fullmatch(name)
+    assert len(name) <= MAX_SKILL_NAME
+
+    description = frontmatter.get("description")
+    assert isinstance(description, str), "no description"
+    assert description.strip()
+    assert len(description) <= MAX_SKILL_DESCRIPTION
+
     assert len(text.splitlines()) < MAX_SKILL_LINES
+    assert len(text.encode()) < MAX_SKILL_BYTES
+    assert {p.name for p in skill.parent.iterdir()} <= SKILL_ENTRIES

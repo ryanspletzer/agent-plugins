@@ -109,6 +109,7 @@ Feel free to fork it.
 
 ## License
 
-The repository is released under [the Unlicense](LICENSE),
-except where a plugin directory carries its own `LICENSE` file.
-`plugins/powershell-style` is CC BY-SA 4.0, matching the PoshCode guide it derives from.
+The repository is released under [the Unlicense](LICENSE).
+Each plugin directory carries its own `LICENSE` file, so the terms travel with an install.
+`plugins/powershell-style` is CC BY-SA 4.0, matching the PoshCode guide it derives from;
+the others repeat the Unlicense.
