@@ -18,7 +18,8 @@ Cursor (Grok Build), and the Antigravity CLI.
 - `plugins/house-baseline/hooks/` — the enforcement hooks Claude Code runs before each shell command,
   and `claude-code.json`, the config that wires them.
 - `tests/<name>/` — pytest suites for a plugin's scripts, kept outside the plugin so installs stay lean.
-- `tests/marketplace/` — checks that the catalogs and manifests agree with each other.
+- `tests/marketplace/` — checks that the catalogs and manifests agree with each other,
+  and that each plugin's license and skills are in order.
 - `tests/repo/` — checks on this repo's own files, such as the hook pins matching the `Makefile`.
 - `ruff.toml`, `Makefile` — one Python lint config and the verification targets.
 - `.pre-commit-config.yaml` — the git hooks, run by prek before each commit
@@ -76,8 +77,14 @@ Cursor (Grok Build), and the Antigravity CLI.
 - Code shared by several skills of one plugin lives in that plugin's `lib/` directory,
   and scripts import it by a path relative to their own file;
   nothing imports across plugins, because each tool installs a plugin as a self-contained copy.
-- A plugin derived from differently licensed material carries its own `LICENSE`;
-  everything else falls under the root Unlicense.
+- Every plugin carries its own `LICENSE`, because an install copies only the plugin's directory.
+  It is a copy of the root Unlicense, unless the plugin derives from differently licensed material.
+- A plugin's `name` never changes once published, because installs are keyed on it.
+  Where a rename cannot be avoided, add `"old-name": "new-name"` to a top-level `renames` map
+  in `.claude-plugin/marketplace.json`, which moves Claude Code installs, and never reuse the old name.
+- A skill directory holds only `SKILL.md`, `scripts/`, `references/`, and `assets/`,
+  and its `SKILL.md` stays under 20,000 bytes, the length Claude Code keeps of a skill after a compaction.
+  Notes and test scenarios for developing a skill go under `tests/`.
 - `plugins/house-baseline/skills/house-rules/SKILL.md` is the source of truth for the house rules;
   the home repo's `~/.agents/AGENTS.md` only points to it, so change the rules here.
 - `AGENTS.md` is the only agent-instruction file; do not add a `CLAUDE.md`.
