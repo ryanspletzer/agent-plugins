@@ -9,9 +9,10 @@
 #   make secrets betterleaks over the git history
 #   make validate      Claude Code's plugin validator
 #   make validate-agy  Antigravity's plugin validator (not in check: CI has no agy)
+#   make eval          skill evals against a model (not in check: CI has no model)
 
 # hypothesis drives the property tests (tests/**/test_*_properties.py);
-# pyyaml reads skill frontmatter in tests/marketplace.
+# pyyaml reads the frontmatter of skills and eval cases.
 PYTEST = uv run --no-project --exclude-newer "3 days" --with pytest --with hypothesis --with pyyaml pytest
 # Pinned so a new ruff release cannot change findings or formatting unasked.
 RUFF = uvx --exclude-newer "3 days" ruff@0.17.6
@@ -22,7 +23,7 @@ ZIZMOR = uvx --exclude-newer "3 days" zizmor@1.33.1
 TYPOS = uvx --exclude-newer "3 days" typos@1.53.0
 BETTERLEAKS = uvx --exclude-newer "3 days" --from betterleaks-cli@2.0.3 betterleaks
 
-.PHONY: check lint test docs audit spell secrets validate validate-agy
+.PHONY: check lint test docs audit spell secrets validate validate-agy eval
 
 check: lint test docs audit spell secrets validate
 
@@ -58,3 +59,15 @@ validate:
 # Without --strict: the root plugin.json is shadowed here on purpose.
 validate-agy:
 	set -e; for dir in plugins/*/; do agy plugin validate "$$dir"; done
+
+# Whether each skill loads on the requests it should and stays out of the ones
+# it should not. Every case runs several times against a model, on your own
+# Claude login, so the result can differ between runs.
+# The repo root is the target so that a suite can sit under tests/, outside the
+# plugin it loads. One arm, because a must-load grader is scored only then.
+# Every suite runs even after one fails.
+eval:
+	status=0; for dir in tests/*/evals; do \
+		$(CLAUDE) plugin eval . --eval-dir "$$dir" --ablation none --concurrency 4 \
+			--no-publish --trust-plugin || status=1; \
+	done; exit $$status
