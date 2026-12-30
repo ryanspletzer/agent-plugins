@@ -17,7 +17,7 @@ When the commits are already made, see "Commits already made".
 
 Companion to the `merge-pr` skill:
 this gets a change into a pull request, that lands it.
-Review is separate (`/code-review`).
+Reviewing the change is a separate step.
 
 Paths below are relative to this skill's directory,
 the base directory your harness reports when it loads the skill.
