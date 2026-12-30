@@ -19,6 +19,8 @@ OWNER = "ryanspletzer"
 ALL_TOOLS = "markdownlint-cli2 actionlint zizmor betterleaks typos"
 CONFIGS = {".github/zizmor.yml", ".typos.toml"}
 CI = ".github/workflows/ci.yml"
+RELEASE = ".github/workflows/release.yml"
+CHANGELOG_STEP = 'run: grep -qF "## [${GITHUB_REF_NAME#v}]" CHANGELOG.md'
 
 
 @pytest.fixture(scope="module")
@@ -219,4 +221,45 @@ def test_excepted_findings_become_notes_and_the_rest_stay(cb: ModuleType) -> Non
         "missing .github/zizmor.yml",
         "note: excepted in AGENTS.md: missing .editorconfig",
         "note: empty repo",
+    ]
+
+
+def test_repo_without_a_release_workflow_needs_no_changelog(cb: ModuleType) -> None:
+    assert cb.check_changelog(OWNER, "demo", {CI, "README.md"}) == []
+
+
+@pytest.mark.parametrize("workflow", [RELEASE, ".github/workflows/release.yaml"])
+def test_release_workflow_without_a_changelog_is_a_finding(cb: ModuleType, workflow: str) -> None:
+    assert cb.check_changelog(OWNER, "demo", {CI, workflow}) == ["missing CHANGELOG.md"]
+
+
+def test_release_workflow_that_reads_the_changelog_is_clean(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_files(cb, monkeypatch, {RELEASE: f"steps:\n  - {CHANGELOG_STEP}\n"})
+    assert cb.check_changelog(OWNER, "demo", {RELEASE, "CHANGELOG.md"}) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["steps:\n  - run: make publish\n", "steps:\n  # CHANGELOG.md is checked by hand\n"],
+)
+def test_release_workflow_that_never_reads_the_changelog_is_a_finding(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    stub_files(cb, monkeypatch, {RELEASE: text})
+    assert cb.check_changelog(OWNER, "demo", {RELEASE, "CHANGELOG.md"}) == [
+        f"{RELEASE} does not check CHANGELOG.md for the released version"
+    ]
+
+
+def test_unreadable_release_workflow_is_reported_not_guessed(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(path: str, raw: bool = False) -> str:
+        raise cb.GhError(500, "HTTP 500")
+
+    monkeypatch.setattr(cb, "gh_get", fail)
+    assert cb.check_changelog(OWNER, "demo", {RELEASE, "CHANGELOG.md"}) == [
+        f"could not read {RELEASE} (HTTP 500)"
     ]

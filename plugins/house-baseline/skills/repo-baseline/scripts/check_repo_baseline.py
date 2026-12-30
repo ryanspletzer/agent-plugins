@@ -73,6 +73,9 @@ CI_CONFIG_FILES = {
 CODEQL_ACTION = "github/codeql-action"
 # zizmor audits workflows, so CodeQL's `actions` language alone asks for nothing.
 CODEQL_SKIPPED_LANGUAGES = {"actions"}
+# The workflow a repo publishes from, under either extension.
+RELEASE_WORKFLOWS = [f"{WORKFLOWS_DIR}release.yml", f"{WORKFLOWS_DIR}release.yaml"]
+CHANGELOG = "CHANGELOG.md"
 # The account's community health repo; its README is not about code.
 HEALTH_REPO = ".github"
 
@@ -550,6 +553,33 @@ def code_scanning_finding(setup: dict[str, Any] | None, workflow_text: str) -> s
     return f"CodeQL default setup is not configured (languages: {', '.join(languages)})"
 
 
+def names_changelog(workflow: str) -> bool:
+    """True if a workflow names the changelog outside a comment line."""
+    return any(
+        CHANGELOG in line for line in workflow.splitlines() if not line.lstrip().startswith("#")
+    )
+
+
+def check_changelog(owner: str, name: str, paths: set[str]) -> list[str]:
+    """Check 15: a repo that publishes from release.yml keeps a changelog.
+
+    The release workflow also has to read the changelog, which is how it
+    fails a tag whose version has no section there.
+    """
+    workflow = next((p for p in RELEASE_WORKFLOWS if p in paths), None)
+    if workflow is None:
+        return []
+    if CHANGELOG not in paths:
+        return [f"missing {CHANGELOG}"]
+    try:
+        text = gh_get(f"repos/{owner}/{name}/contents/{workflow}", raw=True)
+    except GhError as err:
+        return [f"could not read {workflow} ({describe(err)})"]
+    if not names_changelog(text):
+        return [f"{workflow} does not check {CHANGELOG} for the released version"]
+    return []
+
+
 # --- Exceptions and notes ----------------------------------------------------
 
 
@@ -663,6 +693,7 @@ def scan_repo(
         if paths:
             findings += check_dependabot(owner, name, paths)
             findings += check_ci_tools(owner, name, paths, workflow_text)
+            findings += check_changelog(owner, name, paths)
         findings += check_actions_permissions(owner, name)
     if is_public:
         findings += check_public(owner, name, repo, paths, security)
