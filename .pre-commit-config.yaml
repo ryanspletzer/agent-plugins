@@ -49,9 +49,8 @@ repos:
         name: markdownlint-cli2
         language: node
         additional_dependencies: [markdownlint-cli2@0.24.2]
-        entry: markdownlint-cli2 "**/*.md" "#node_modules"
+        entry: markdownlint-cli2
         types: [markdown]
-        pass_filenames: false
 
       - id: zizmor
         name: zizmor

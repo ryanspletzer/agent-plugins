@@ -85,6 +85,24 @@ What goes in the file:
 - actionlint and the betterleaks history scan stay in CI:
   the first needs Docker, and a commit being made is not in the history yet.
 
+- markdownlint-cli2 lints the files prek passes it, never a glob:
+  in a working clone a glob also matches ignored files, such as a virtual environment's.
+
+Write the file with the script rather than by hand.
+It is a dry run that prints the file until `--apply` is passed,
+and it keeps an existing file that differs unless `--refresh` is passed:
+
+```bash
+uv run --script scripts/write_git_hooks.py --repo-dir PATH
+```
+
+It applies the rules above from the repo's own files:
+a gated hook stays only where the repo has a workflow and its CI names that tool,
+each tool takes the version the repo's CI pins,
+and a `.betterleaksignore` is passed to betterleaks.
+Outcomes are `WROTE`, `WOULD_WRITE`, `UNCHANGED`, `KEPT` (an existing file differs), and `FAILED`.
+To write it in every repo at once, pass the command to the `open-fleet-prs` skill of the `pr-flow` plugin.
+
 Check a changed file with `prek validate-config`, and try the hooks with `prek run --all-files`.
 
 Git does not clone hooks: each clone opts in once, with `prek install --allow-missing-config`.
