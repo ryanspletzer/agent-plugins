@@ -134,3 +134,19 @@ These apply only to repos that publish something (a package, an extension, a plu
 - Conventional Commit types decide the bump:
   `fix` is a patch, `feat` is a minor, and a breaking change is a major.
 - Publishing runs from a tag-triggered `release.yml`, never from a laptop.
+- `release.yml` fails, before anything is published,
+  when `CHANGELOG.md` has no section for the tagged version:
+
+  ```yaml
+  - name: Check the changelog has a section for this version
+    run: |
+      version="${GITHUB_REF_NAME#v}"
+      if ! grep -qF "## [$version]" CHANGELOG.md; then
+        echo "::error::CHANGELOG.md has no section for $version"
+        exit 1
+      fi
+  ```
+
+The checker reports a repo that has a `release.yml` and no `CHANGELOG.md`,
+and one whose `release.yml` never reads the file.
+No check runs on ordinary pull requests: the changelog is written in the release pull request.
