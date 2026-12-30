@@ -18,7 +18,7 @@ the base directory your harness reports when it loads the skill.
 | Tier | Applies to | Gets |
 | ---- | ---------- | ---- |
 | Gated | Public repos, and any repo with workflows | Everything below |
-| Light | Private repos without workflows | Repo settings and standard files only; direct pushes to `main` are allowed |
+| Light | Private repos without workflows | Repo settings, Dependabot alerts and security updates, and standard files only; direct pushes to `main` are allowed |
 
 A light repo becomes gated the moment it goes public or gains a workflow.
 A private gated repo skips the ruleset while the account is on GitHub Free,
@@ -47,6 +47,8 @@ Pass `--repo NAME` (repeatable) to limit the scope,
 and `--since-days N` to change the activity window (default 365).
 Lines marked `note:` are not drift:
 they cover recorded exceptions, the private-repo ruleset carve-out, and empty repos.
+The report's last line names the settings GitHub exposes through no API;
+confirm those by hand against `references/github-settings.md`.
 
 ## Applying the baseline
 

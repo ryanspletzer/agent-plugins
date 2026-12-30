@@ -129,6 +129,41 @@ def test_light_tier_gets_settings_only(ab: ModuleType, assets: dict[str, dict[st
     ]
 
 
+def test_private_repo_gets_dependabot_alerts_then_security_updates(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets, private=True, visibility="private")
+    state = make_state(ab, repo, vuln_alerts=False, security_updates=False)
+    assert commands(do_plan(ab, assets, repo, state)) == [
+        "gh api -X PUT repos/ryanspletzer/demo/vulnerability-alerts",
+        "gh api -X PUT repos/ryanspletzer/demo/automated-security-fixes",
+    ]
+
+
+def test_private_repo_with_dependabot_on_plans_nothing(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets, private=True, visibility="private")
+    state = make_state(ab, repo, vuln_alerts=True, security_updates=True)
+    assert do_plan(ab, assets, repo, state).calls == []
+
+
+def test_private_dependabot_exception_is_a_note(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets, private=True, visibility="private")
+    state = make_state(
+        ab,
+        repo,
+        vuln_alerts=True,
+        security_updates=False,
+        terms=["Dependabot security updates"],
+    )
+    plan = do_plan(ab, assets, repo, state)
+    assert plan.calls == []
+    assert plan.notes == ["skipped (excepted in AGENTS.md): Dependabot security updates disabled"]
+
+
 def test_public_security_calls_only_when_off(
     ab: ModuleType, assets: dict[str, dict[str, Any]]
 ) -> None:

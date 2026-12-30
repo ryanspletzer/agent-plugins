@@ -263,3 +263,48 @@ def test_unreadable_release_workflow_is_reported_not_guessed(
     assert cb.check_changelog(OWNER, "demo", {RELEASE, "CHANGELOG.md"}) == [
         f"could not read {RELEASE} (HTTP 500)"
     ]
+
+
+def stub_dependabot(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch, alerts: int, fixes: object
+) -> None:
+    """Answer the alerts GET with a status and the security-updates GET with a body."""
+
+    def fake_get(path: str, raw: bool = False) -> str:
+        if alerts != 204:
+            raise cb.GhError(alerts, "HTTP error")
+        return ""
+
+    def fake_json(path: str) -> object:
+        if isinstance(fixes, int):
+            raise cb.GhError(fixes, "HTTP error")
+        return fixes
+
+    monkeypatch.setattr(cb, "gh_get", fake_get)
+    monkeypatch.setattr(cb, "gh_json", fake_json)
+
+
+def test_private_repo_with_dependabot_on_is_clean(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_dependabot(cb, monkeypatch, 204, {"enabled": True, "paused": False})
+    assert cb.check_private_dependabot("o", "r") == []
+
+
+def test_private_repo_with_dependabot_off_has_two_findings(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_dependabot(cb, monkeypatch, 404, {"enabled": False, "paused": False})
+    assert cb.check_private_dependabot("o", "r") == [
+        "Dependabot alerts disabled",
+        "Dependabot security updates disabled",
+    ]
+
+
+def test_unreadable_dependabot_state_is_reported_not_guessed(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_dependabot(cb, monkeypatch, 500, 500)
+    findings = cb.check_private_dependabot("o", "r")
+    assert len(findings) == 2
+    assert all(f.startswith("could not read Dependabot") for f in findings)
