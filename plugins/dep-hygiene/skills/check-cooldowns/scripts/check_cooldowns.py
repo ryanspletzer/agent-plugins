@@ -404,7 +404,7 @@ def repo_sets_exclude_newer(repo_path: Path, tracked: list[str]) -> bool:
 # --- Repo check: workflows --------------------------------------------------------
 
 WORKFLOW_RE = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
-SEGMENT_SPLIT_RE = re.compile(r"&&|\|\||;|\||\$\(|`")
+SEGMENT_SPLIT_RE = re.compile(r"&&|\|\||;|\||\$?\(|\)|`")
 ENV_ASSIGN_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+")
 NON_COMMAND_RE = re.compile(r"^\s*(?:-\s+)?(?:name|uses):")
 UV_WITH_RE = re.compile(r"(?:^|\s)(?:--with|-w)(?=[\s=]|$)")
@@ -417,8 +417,9 @@ def _command_text(line: str) -> str | None:
 
     Heuristic (deliberately simple and conservative): a line is a candidate
     only if it is not a comment and not a `name:`/`uses:` key. We drop a
-    leading `- `, `run:` and quote, then split what is left at command
-    separators (`&&`, `||`, `;`, `|`, `$(`, backtick). A tool only counts when
+    leading `- `, `run:` and the quotes around a quoted command, then split
+    what is left at command separators (`&&`, `||`, `;`, `|`, backtick, and the
+    parentheses of a subshell or `$(...)`). A tool only counts when
     it sits at the start of a segment (after optional `VAR=value` prefixes), so
     URLs and prose mentioning `uvx` or `bunx` do not match.
     """
@@ -427,8 +428,11 @@ def _command_text(line: str) -> str | None:
     text = line.strip()
     text = re.sub(r"^-\s+", "", text)
     text = re.sub(r"^run:\s*", "", text)
-    text = text.lstrip("\"'").strip()
-    return text or None
+    unquoted = text.lstrip("\"'")
+    if unquoted != text and unquoted.endswith(text[0]):
+        # the closing quote would otherwise cling to the command's last word
+        unquoted = unquoted[:-1]
+    return unquoted.strip() or None
 
 
 def _segments(text: str) -> list[str]:
