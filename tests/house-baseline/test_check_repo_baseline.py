@@ -6,6 +6,7 @@ The functions that read GitHub are stubbed. No network.
 
 from __future__ import annotations
 
+import datetime
 import importlib.util
 from pathlib import Path
 from types import ModuleType
@@ -308,3 +309,42 @@ def test_unreadable_dependabot_state_is_reported_not_guessed(
     findings = cb.check_private_dependabot("o", "r")
     assert len(findings) == 2
     assert all(f.startswith("could not read Dependabot") for f in findings)
+
+
+CUTOFF = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+LONG_AGO = "2019-01-01T00:00:00Z"
+
+
+def listed(name: str, pushed: str | None = "2026-06-01T00:00:00Z", **fields: object) -> dict:
+    return {"name": name, "pushed_at": pushed, **fields}
+
+
+def test_a_repo_pushed_before_the_cutoff_is_named_as_dormant(cb: ModuleType) -> None:
+    repos = [listed("live"), listed("Old", LONG_AGO), listed("ancient", LONG_AGO)]
+    selected, dormant = cb.select_repos(repos, None, CUTOFF)
+    assert [r["name"] for r in selected] == ["live"]
+    assert dormant == ["ancient", "Old"]
+
+
+def test_forks_and_archived_repos_are_neither_checked_nor_dormant(cb: ModuleType) -> None:
+    repos = [
+        listed("fork", LONG_AGO, fork=True),
+        listed("archived", LONG_AGO, archived=True),
+        listed("live"),
+    ]
+    selected, dormant = cb.select_repos(repos, None, CUTOFF)
+    assert [r["name"] for r in selected] == ["live"]
+    assert dormant == []
+
+
+def test_a_repo_never_pushed_is_checked(cb: ModuleType) -> None:
+    selected, dormant = cb.select_repos([listed("empty", None)], None, CUTOFF)
+    assert [r["name"] for r in selected] == ["empty"]
+    assert dormant == []
+
+
+def test_repo_filter_limits_both_lists(cb: ModuleType) -> None:
+    repos = [listed("a"), listed("b"), listed("c", LONG_AGO), listed("d", LONG_AGO)]
+    selected, dormant = cb.select_repos(repos, {"a", "c"}, CUTOFF)
+    assert [r["name"] for r in selected] == ["a"]
+    assert dormant == ["c"]

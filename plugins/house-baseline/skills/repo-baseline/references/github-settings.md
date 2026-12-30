@@ -142,8 +142,12 @@ Per repo, under **Settings > Advanced Security**:
 - **Grouped security updates** is on, so one pull request carries every security fix for an ecosystem.
   The `groups` block in `assets/dependabot.yml` has no `applies-to`,
   so it groups version updates only and does not replace this setting.
-- **Malware alerts** is on in every repo.
-  The advisories are mostly for npm today, so it reports little elsewhere, and it costs nothing.
+- **Malware alerts** is on in every repo; it needs Dependabot alerts on first.
+  It covers Composer, Go, Maven, npm, NuGet, pip, RubyGems, and Rust packages on the default branch,
+  and costs nothing where a repo has none of them.
+  It skips GitHub Actions pinned to a commit SHA, which is every action here.
+  `GET /repos/OWNER/REPO/dependabot/alerts?classification=malware` lists a repo's malware alerts,
+  but answers an empty list whether the setting is on or off, so it cannot stand in for a check.
 - **Automatic dependency submission** is off.
   It runs an Actions job to resolve dependencies for ecosystems without a lockfile;
   repos here commit lockfiles, which the dependency graph already reads.
