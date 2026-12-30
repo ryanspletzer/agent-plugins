@@ -17,7 +17,7 @@ Usage:
   --owner       GitHub owner (default: `gh api user --jq .login`).
   --repo        Restrict to this repo name. Repeatable.
   --since-days  Skip repos whose pushed_at is older than N days
-                (default: 365).
+                (default: 365). The report names the repos it skipped.
 
 Tiers:
   gated  public repo, or any file under .github/workflows
@@ -787,6 +787,37 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def select_repos(
+    repos: list[dict[str, Any]],
+    wanted: set[str] | None,
+    cutoff: datetime.datetime,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Split the owner's repos into those to check and the names skipped as dormant.
+
+    Forks and archived repos are out of the baseline's scope and appear in neither.
+    A dormant repo is in scope but was last pushed before `cutoff`;
+    it is skipped, not passed, so the report names it.
+    Both results are sorted by name, case-insensitively.
+    """
+    selected: list[dict[str, Any]] = []
+    dormant: list[str] = []
+    for repo in repos:
+        if repo.get("fork") or repo.get("archived"):
+            continue
+        if wanted is not None and repo["name"].lower() not in wanted:
+            continue
+        pushed = repo.get("pushed_at")
+        if pushed:
+            when = datetime.datetime.fromisoformat(pushed.replace("Z", "+00:00"))
+            if when < cutoff:
+                dormant.append(repo["name"])
+                continue
+        selected.append(repo)
+    selected.sort(key=lambda r: r["name"].lower())
+    dormant.sort(key=str.lower)
+    return selected, dormant
+
+
 def main() -> None:
     """Entry point: scan repos and print the drift report."""
     args = parse_args()
@@ -806,19 +837,7 @@ def main() -> None:
 
     wanted = {r.lower() for r in args.repo} if args.repo else None
     cutoff = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=args.since_days)
-    selected = []
-    for repo in repos:
-        if repo.get("fork") or repo.get("archived"):
-            continue
-        if wanted is not None and repo["name"].lower() not in wanted:
-            continue
-        pushed = repo.get("pushed_at")
-        if pushed:
-            when = datetime.datetime.fromisoformat(pushed.replace("Z", "+00:00"))
-            if when < cutoff:
-                continue
-        selected.append(repo)
-    selected.sort(key=lambda r: r["name"].lower())
+    selected, dormant = select_repos(repos, wanted, cutoff)
 
     if wanted is not None:
         missing = wanted - {r["name"].lower() for r in selected}
@@ -852,6 +871,11 @@ def main() -> None:
 
     print()
     print(f"Checked {len(selected)} repo(s); {drifted} with drift; {total} finding(s)")
+    if dormant:
+        print(
+            f"Skipped {len(dormant)} repo(s) with no push in {args.since_days} days "
+            f"(not checked; archive them or pass --since-days): {', '.join(dormant)}"
+        )
     print(UNCHECKED)
     sys.exit(1 if drifted else 0)
 

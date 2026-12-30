@@ -47,6 +47,8 @@ Pass `--repo NAME` (repeatable) to limit the scope,
 and `--since-days N` to change the activity window (default 365).
 Lines marked `note:` are not drift:
 they cover recorded exceptions, the private-repo ruleset carve-out, and empty repos.
+A repo with no push inside the window is skipped, not passed, and the report names it:
+archive it if it is finished, or check it with a wider window.
 The report's last line names the settings GitHub exposes through no API;
 confirm those by hand against `references/github-settings.md`.
 
