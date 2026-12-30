@@ -49,6 +49,18 @@
         "uv",
         "github-actions"
       ]
+    },
+    {
+      "name": "security-hygiene",
+      "source": "plugins/security-hygiene",
+      "description": "Security alert triage across GitHub repos: open code scanning alerts, CodeQL's included, most severe first",
+      "category": "security",
+      "tags": [
+        "security",
+        "code-scanning",
+        "codeql",
+        "github"
+      ]
     }
   ],
   "metadata": {
