@@ -25,6 +25,7 @@ the base directory your harness reports when it loads the skill.
 | YAML | `references/yaml.md` |
 | Dockerfiles | `references/docker.md` |
 | Dependency cool-down, any language | `references/cooldown.md` |
+| Property-based testing and fuzzing, any language | `references/testing.md` |
 
 Lua and Ruby have no house rules; follow the file's existing style.
 

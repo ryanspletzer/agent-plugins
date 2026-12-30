@@ -38,3 +38,4 @@ Every `package.json` exposes the same names, so the command is predictable acros
 Use the runner the project type calls for:
 Playwright for browser tests, Mocha under `@vscode/test-electron` for VS Code extensions,
 and `bun test` for plain libraries.
+For property tests, and for Bombadil on a stateful UI, see `testing.md`.
