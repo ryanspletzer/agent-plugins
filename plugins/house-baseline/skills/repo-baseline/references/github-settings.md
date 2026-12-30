@@ -159,13 +159,16 @@ Per repo, under **Settings > Advanced Security**:
 Account-wide, under **Settings > Code security** on the account (set 2026-12-30):
 
 - **Automatically enable for new repositories** is checked for the dependency graph, Dependabot alerts,
-  Dependabot security updates, grouped security updates, and malware alerts,
+  Dependabot security updates, and grouped security updates,
   so a new private repo is covered before the apply script first runs on it.
-- It is unchecked for private vulnerability reporting, which the apply script sets when a repo goes public,
-  and for Dependabot on self-hosted runners.
+- **Automatically enable for new public repositories** is checked for private vulnerability reporting.
+  The apply script still sets it on a repo that goes public later, which that checkbox does not reach.
+- It is unchecked for Dependabot on self-hosted runners.
 - Those checkboxes cover new repos only.
   For existing repos, the apply script turns on alerts and security updates;
-  grouped security updates and malware alerts need **Enable all** on that page, or the per-repo switch.
+  grouped security updates need **Enable all** on that page, or the per-repo switch.
+- Malware alerts has no row on that page, so it has neither a default for new repos nor an **Enable all**.
+  Turn it on in each repo, new ones included.
 
 ## Labels
 
