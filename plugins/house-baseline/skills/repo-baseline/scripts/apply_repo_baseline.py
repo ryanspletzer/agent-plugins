@@ -50,6 +50,7 @@ BODY_PLACEHOLDER = "@BODY@"
 BODY_FILENAME = "protect-main.ruleset.json"
 SECURITY_ASSET = "repo-security-public.json"
 RULESET_ASSET = "protect-main.ruleset.json"
+TAG_RULESET_ASSET = checker.TAG_RULESET_ASSET
 PULL_REQUEST_POLICIES = {"all": "all", "collaborators-only": "collaborators_only"}
 DEFAULT_CHECK = "CI Summary"
 # The one path a DELETE may target: a single ruleset, named by --fold-ruleset.
@@ -116,9 +117,9 @@ def read_state(owner: str, name: str) -> dict[str, Any]:
     Returns {"repo": object, "tier": str, "workflows": bool, "terms": [...],
     "vuln_alerts": bool|None, "security_updates": bool|None (private repos),
     "pvr": bool|None, "code_scanning": str|None,
-    "workflow_perms": dict|None,
+    "workflow_perms": dict|None, "immutable_releases": bool|None (gated repos),
     "rulesets": {"available": bool, "protect_main": dict|None,
-    "others": [names], "findings": [str]}|None}.
+    "others": [names], "findings": [str], "tag_findings": [str]}|None}.
     The repo object is read first; callers check fork/archived before the rest.
     """
     try:
@@ -147,6 +148,7 @@ def read_details(owner: str, repo: dict[str, Any]) -> dict[str, Any]:
             "pvr": None,
             "code_scanning": None,
             "workflow_perms": None,
+            "immutable_releases": None,
             "rulesets": None,
         }
         if not is_public:
@@ -164,6 +166,8 @@ def read_details(owner: str, repo: dict[str, Any]) -> dict[str, Any]:
             state["workflow_perms"] = checker.gh_json(
                 f"repos/{owner}/{name}/actions/permissions/workflow"
             )
+            releases = checker.gh_json(f"repos/{owner}/{name}/immutable-releases")
+            state["immutable_releases"] = (releases or {}).get("enabled") is True
             state["rulesets"] = read_rulesets(owner, repo, not is_public)
     except checker.GhError as err:
         raise StateError(str(err)) from err
@@ -198,6 +202,7 @@ def read_rulesets(owner: str, repo: dict[str, Any], private: bool) -> dict[str, 
     ``available`` is False for the private-repo 403 carve-out (GitHub Free).
     ``findings`` is the checker's own ruleset report, collected only when
     protect-main exists, so drift on it is judged exactly as the checker does.
+    ``tag_findings`` is the checker's report on the release-tag ruleset.
     """
     name = repo["name"]
     branch = repo.get("default_branch") or "main"
@@ -211,8 +216,10 @@ def read_rulesets(owner: str, repo: dict[str, Any], private: bool) -> dict[str, 
     protect_main: dict[str, Any] | None = None
     others: list[str] = []
     other_details: dict[str, dict[str, Any]] = {}
+    details: list[dict[str, Any]] = []
     for item in listing:
         detail = checker.gh_json(f"repos/{owner}/{name}/rulesets/{item['id']}")
+        details.append(detail)
         if item.get("name") == RULESET_NAME:
             exists = True
             protect_main = detail
@@ -233,6 +240,9 @@ def read_rulesets(owner: str, repo: dict[str, Any], private: bool) -> dict[str, 
         "exists": exists,
         "others": others,
         "findings": findings,
+        "tag_findings": checker.tag_ruleset_findings(
+            details, checker.load_asset(TAG_RULESET_ASSET)
+        ),
         "branch": branch,
         "protect_main": protect_main,
         "other_details": other_details,
@@ -451,6 +461,56 @@ def workflow_permissions_call(
         ["api", "-X", "PUT", f"repos/{owner}/{name}/actions/permissions/workflow", *fields],
         "Actions workflow permissions",
     )
+
+
+def immutable_releases_call(
+    owner: str,
+    name: str,
+    enabled: bool | None,
+    terms: list[str],
+    notes: list[str],
+) -> Call | None:
+    """PUT that turns immutable releases on, when they are off."""
+    if enabled is not False:
+        return None
+    finding = checker.IMMUTABLE_RELEASES_OFF
+    if is_excepted(finding, terms):
+        notes.append(f"skipped (excepted in AGENTS.md): {finding}")
+        return None
+    return Call(
+        ["api", "-X", "PUT", f"repos/{owner}/{name}/immutable-releases"], "immutable releases"
+    )
+
+
+def tag_ruleset_calls(
+    owner: str,
+    name: str,
+    rulesets: dict[str, Any] | None,
+    template: dict[str, Any],
+    terms: list[str],
+    notes: list[str],
+) -> list[Call]:
+    """Plan the release-tag ruleset's POST, or a note. Never changes an existing one.
+
+    Where rulesets are unavailable, ruleset_calls has already said so.
+    """
+    if rulesets is None or not rulesets["available"]:
+        return []
+    tag_name = template["name"]
+    live = [f for f in rulesets.get("tag_findings") or [] if not is_excepted(f, terms)]
+    skipped = [f for f in rulesets.get("tag_findings") or [] if is_excepted(f, terms)]
+    notes.extend(f"skipped (excepted in AGENTS.md): {f}" for f in skipped)
+    if not live:
+        return []
+    if live != [f"no ruleset named {tag_name}"]:
+        notes.append(
+            f"{tag_name} exists but differs from the baseline; "
+            "not changing it, change it by hand: " + "; ".join(live)
+        )
+        return []
+    asset = str(checker.ASSETS_DIR / TAG_RULESET_ASSET)
+    path = f"repos/{owner}/{name}/rulesets"
+    return [Call(["api", "-X", "POST", path, "--input", asset], f"ruleset {tag_name}")]
 
 
 def with_checks(template: dict[str, Any], checks: list[str]) -> dict[str, Any]:
@@ -695,8 +755,8 @@ def plan(
 ) -> Plan:
     """Decide the calls needed to close the gaps; pure, no I/O.
 
-    ``assets`` maps "settings", "security", and "ruleset" to the loaded
-    baseline JSON. ``state`` is read_details' result.
+    ``assets`` maps "settings", "security", "ruleset", and "tag_ruleset" to the
+    loaded baseline JSON. ``state`` is read_details' result.
     """
     name = repo["name"]
     result = Plan()
@@ -719,6 +779,9 @@ def plan(
         )
         if call:
             result.calls.append(call)
+        call = immutable_releases_call(owner, name, state.get("immutable_releases"), terms, notes)
+        if call:
+            result.calls.append(call)
         result.calls += ruleset_calls(
             owner,
             name,
@@ -729,6 +792,9 @@ def plan(
             notes,
             fold,
             replace_checks,
+        )
+        result.calls += tag_ruleset_calls(
+            owner, name, state.get("rulesets"), assets["tag_ruleset"], terms, notes
         )
         if replace_checks:
             result.calls += replace_checks_calls(owner, name, state.get("rulesets"), checks, notes)
@@ -832,6 +898,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "settings": checker.load_asset("repo-settings.json"),
         "security": checker.load_asset(SECURITY_ASSET),
         "ruleset": checker.load_asset(RULESET_ASSET),
+        "tag_ruleset": checker.load_asset(TAG_RULESET_ASSET),
     }
     try:
         repo = read_state(owner, name)["repo"]

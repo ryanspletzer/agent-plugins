@@ -28,7 +28,7 @@ which offers no rulesets on private repos; everything else in the gated tier sti
 
 | Task | Read |
 | ---- | ---- |
-| Repo settings, ruleset, security features, metadata, labels | `references/github-settings.md` |
+| Repo settings, rulesets, release protection, security features, metadata, labels | `references/github-settings.md` |
 | Which files every repo carries, and the templates for them | `references/standard-files.md` |
 | CI job layout, Dependabot, pin cadence, versioning, releases | `references/ci-and-releases.md` |
 
@@ -73,7 +73,8 @@ A closed repo also turns off commit comments, by hand in the repo's settings, be
 see `references/github-settings.md`.
 Pass `--check CONTEXT` (repeatable) to set the new ruleset's required status checks
 when the repo has no `CI Summary` job.
-The script never changes an existing `protect-main`; it notes the difference for a manual fix.
+The script never changes an existing `protect-main` or `protect-release-tags`;
+it notes the difference for a manual fix.
 There are two exceptions, each only when its option is passed.
 `--fold-ruleset NAME`, for a repo with a second ruleset on the default branch,
 moves that ruleset's rules into `protect-main` and deletes the duplicate.

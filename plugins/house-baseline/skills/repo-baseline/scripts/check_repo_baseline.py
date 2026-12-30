@@ -6,7 +6,8 @@
 """Report drift of GitHub repos from the house baseline.
 
 Loads the baseline from `../assets/` (`repo-settings.json`,
-`repo-security-public.json`, `protect-main.ruleset.json`), lists the owner's
+`repo-security-public.json`, `protect-main.ruleset.json`,
+`protect-release-tags.ruleset.json`), lists the owner's
 non-fork, non-archived repos via `gh api`, and prints one finding per
 deviation. This script is strictly read-only: it only issues `gh api` GET
 requests (no -X/--method, no -f/-F fields) and never edits anything.
@@ -87,6 +88,8 @@ RELEASE_WORKFLOWS = [f"{WORKFLOWS_DIR}release.yml", f"{WORKFLOWS_DIR}release.yam
 CHANGELOG = "CHANGELOG.md"
 # The account's community health repo; its README is not about code.
 HEALTH_REPO = ".github"
+TAG_RULESET_ASSET = "protect-release-tags.ruleset.json"
+IMMUTABLE_RELEASES_OFF = "immutable releases disabled"
 
 HTTP_STATUS_RE = re.compile(r"HTTP (\d{3})")
 NOTE_PREFIX = "note: "
@@ -202,8 +205,12 @@ def check_rulesets(
     branch: str,
     template: dict[str, Any],
     private: bool = False,
+    tag_template: dict[str, Any] | None = None,
 ) -> list[str]:
-    """Check 4: protect-main ruleset, union of rule types, no classic protection."""
+    """Check 4: protect-main ruleset, union of rule types, no classic protection.
+
+    With ``tag_template``, the release-tag ruleset is judged from the same read.
+    """
     msgs: list[str] = []
     try:
         listing = gh_json(f"repos/{owner}/{name}/rulesets") or []
@@ -243,6 +250,8 @@ def check_rulesets(
             msgs.append(f"ruleset {rs['name']} does not target ~DEFAULT_BRANCH")
         if rs.get("bypass_actors") != template["bypass_actors"]:
             msgs.append(f"ruleset {rs['name']} has bypass actors")
+    if tag_template is not None and not any("could not read ruleset" in m for m in msgs):
+        msgs += tag_ruleset_findings(details, tag_template)
 
     active = [
         d
@@ -284,6 +293,57 @@ def check_rulesets(
         if err.status != 404:
             msgs.append(f"could not read classic branch protection ({describe(err)})")
     return msgs
+
+
+def tag_ruleset_findings(details: list[dict[str, Any]], template: dict[str, Any]) -> list[str]:
+    """Check 16: the release-tag ruleset exists and blocks moving or deleting a tag.
+
+    ``details`` is every ruleset of the repo, in full. Pure: no I/O.
+    """
+    name = template["name"]
+    named = [d for d in details if d.get("name") == name]
+    if not named:
+        return [f"no ruleset named {name}"]
+    want_ref = template["conditions"]["ref_name"]
+    msgs: list[str] = []
+    for rs in named:
+        if rs.get("enforcement") != template["enforcement"]:
+            msgs.append(
+                f"ruleset {name} enforcement is "
+                f"{rs.get('enforcement')!r}, expected {template['enforcement']!r}"
+            )
+        if rs.get("target") != template["target"]:
+            msgs.append(
+                f"ruleset {name} target is {rs.get('target')!r}, expected {template['target']!r}"
+            )
+        ref = (rs.get("conditions") or {}).get("ref_name") or {}
+        msgs.extend(
+            f"ruleset {name} does not target {pattern}"
+            for pattern in want_ref["include"]
+            if pattern not in (ref.get("include") or [])
+        )
+        if ref.get("exclude"):
+            msgs.append(f"ruleset {name} excludes some tags")
+        if rs.get("bypass_actors") != template["bypass_actors"]:
+            msgs.append(f"ruleset {name} has bypass actors")
+        present = {rule.get("type") for rule in rs.get("rules") or []}
+        msgs.extend(
+            f"ruleset {name} does not enforce {rule['type']}"
+            for rule in template["rules"]
+            if rule["type"] not in present
+        )
+    return msgs
+
+
+def check_immutable_releases(owner: str, name: str) -> list[str]:
+    """Check 17: a published release's assets and tag cannot be changed."""
+    try:
+        state = gh_json(f"repos/{owner}/{name}/immutable-releases")
+    except GhError as err:
+        return [f"could not read immutable releases ({describe(err)})"]
+    if (state or {}).get("enabled") is not True:
+        return [IMMUTABLE_RELEASES_OFF]
+    return []
 
 
 def check_dependabot(owner: str, name: str, paths: set[str]) -> list[str]:
@@ -686,8 +746,12 @@ def scan_repo(
     settings: dict[str, Any],
     security: dict[str, Any],
     ruleset: dict[str, Any],
+    tag_ruleset: dict[str, Any] | None = None,
 ) -> tuple[str, list[str]]:
-    """Return (tier, findings) for one repo."""
+    """Return (tier, findings) for one repo.
+
+    The release-tag ruleset is checked only when ``tag_ruleset`` is given.
+    """
     name = repo["name"]
     findings: list[str] = []
 
@@ -724,7 +788,10 @@ def scan_repo(
             findings.append(f"could not read workflow files ({describe(err)})")
 
     if tier == "gated":
-        findings += check_rulesets(owner, name, branch, ruleset, private=not is_public)
+        findings += check_rulesets(
+            owner, name, branch, ruleset, private=not is_public, tag_template=tag_ruleset
+        )
+        findings += check_immutable_releases(owner, name)
         if paths:
             findings += check_dependabot(owner, name, paths)
             findings += check_ci_tools(owner, name, paths, workflow_text)
@@ -824,6 +891,7 @@ def main() -> None:
     settings = load_asset("repo-settings.json")
     security = load_asset("repo-security-public.json")
     ruleset = load_asset("protect-main.ruleset.json")
+    tag_ruleset = load_asset(TAG_RULESET_ASSET)
 
     try:
         owner = args.owner or run_gh(["api", "user", "--jq", ".login"]).strip()
@@ -859,7 +927,7 @@ def main() -> None:
             drifted += 1
             total += 1
             continue
-        tier, findings = scan_repo(owner, full, settings, security, ruleset)
+        tier, findings = scan_repo(owner, full, settings, security, ruleset, tag_ruleset)
         drift = [f for f in findings if not f.startswith(NOTE_PREFIX)]
         if not drift:
             print(f"{repo['name']}: [{tier}] OK")
