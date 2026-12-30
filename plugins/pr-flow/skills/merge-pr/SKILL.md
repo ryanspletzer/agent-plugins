@@ -7,6 +7,7 @@ description: >-
   merge, and syncs the local clone. With --auto, queues GitHub auto-merge
   instead of waiting. With --ready, marks a draft ready for review first.
   Use only when the user explicitly asks to merge a pull request.
+  A remark that one is ready, approved, or needed by some date is not that request.
 argument-hint: "[--auto] [--ready] [--method M] [--dry-run] [--keep-branch] [pr-number | pr-url | branch ...]"
 ---
 
