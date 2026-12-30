@@ -147,6 +147,23 @@ These apply only to repos that publish something (a package, an extension, a plu
       fi
   ```
 
+- A `release.yml` that creates a GitHub Release creates it as a draft, uploads every asset, then publishes it.
+  Immutable releases (see `github-settings.md`) lock the assets at publication,
+  so an upload after that fails.
+- A published version is never changed.
+  A fix is a new patch version.
+
 The checker reports a repo that has a `release.yml` and no `CHANGELOG.md`,
 and one whose `release.yml` never reads the file.
 No check runs on ordinary pull requests: the changelog is written in the release pull request.
+
+### Withdrawing a release
+
+A release that is compromised or badly broken is withdrawn, never repaired in place.
+
+1. Rotate whatever credential let the bad release out, before publishing anything else.
+2. Delete the GitHub Release, so its assets stop being served.
+   Leave the tag: `protect-release-tags` blocks deleting it, and GitHub never lets that tag name be reused.
+3. Unpublish the version from every registry it went to (a marketplace, a package index, a container registry).
+   The GitHub Release is rarely where users install from.
+4. Publish a fixed patch version, and a GitHub security advisory when users could have installed the bad one.

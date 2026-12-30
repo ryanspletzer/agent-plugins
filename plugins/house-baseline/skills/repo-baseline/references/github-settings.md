@@ -91,6 +91,37 @@ gh api -X POST "repos/OWNER/REPO/rulesets" --input assets/protect-main.ruleset.j
 Repo-specific additions are fine on top of the baseline,
 such as CodeQL code scanning or Copilot review rules.
 
+## Release protection (gated tier)
+
+Two settings keep a published version from being changed afterwards.
+Both cost nothing in a repo that never tags or releases, so every gated repo gets them.
+
+A second ruleset named `protect-release-tags`, defined in `assets/protect-release-tags.ruleset.json`:
+
+- Targets tags matching `v*`, with no bypass actors.
+- Blocks deleting a tag and moving it to another commit.
+- Leaves tag creation open, so `git push origin vX.Y.Z` works as before.
+- It is what protects a repo that tags without a GitHub Release, such as one that publishes a container image.
+- The private-repo carve-out above applies to it as well.
+
+Immutable releases are on:
+
+- Once a release is published, its assets cannot be added, replaced, or removed,
+  and its tag cannot be moved or deleted while the release exists.
+- GitHub generates a release attestation; `gh release verify TAG` checks it.
+- It covers only releases published after it was turned on.
+- A user account has no account-wide switch, so it is set in each repo.
+
+The apply script creates the ruleset and turns immutable releases on.
+It never changes an existing `protect-release-tags`; it notes the difference for a manual fix.
+
+```bash
+gh api -X POST "repos/OWNER/REPO/rulesets" --input assets/protect-release-tags.ruleset.json
+gh api -X PUT "repos/OWNER/REPO/immutable-releases"
+```
+
+What this means for publishing and for withdrawing a release is in `ci-and-releases.md`.
+
 ## Security features
 
 Public repos, with values in `assets/repo-security-public.json`:

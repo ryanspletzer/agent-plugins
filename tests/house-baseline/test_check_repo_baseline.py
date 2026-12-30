@@ -348,3 +348,65 @@ def test_repo_filter_limits_both_lists(cb: ModuleType) -> None:
     selected, dormant = cb.select_repos(repos, {"a", "c"}, CUTOFF)
     assert [r["name"] for r in selected] == ["a"]
     assert dormant == ["c"]
+
+
+def tag_template(cb: ModuleType) -> dict:
+    return cb.load_asset(cb.TAG_RULESET_ASSET)
+
+
+def test_the_tag_ruleset_asset_is_clean_against_itself(cb: ModuleType) -> None:
+    template = tag_template(cb)
+    assert cb.tag_ruleset_findings([{**template, "id": 7}], template) == []
+
+
+def test_a_repo_without_the_tag_ruleset_has_one_finding(cb: ModuleType) -> None:
+    other = {"name": "protect-main", "target": "branch", "rules": []}
+    assert cb.tag_ruleset_findings([other], tag_template(cb)) == [
+        "no ruleset named protect-release-tags"
+    ]
+
+
+def test_a_weakened_tag_ruleset_names_each_gap(cb: ModuleType) -> None:
+    template = tag_template(cb)
+    weak = {
+        **template,
+        "enforcement": "disabled",
+        "conditions": {"ref_name": {"include": ["refs/tags/v1*"], "exclude": ["refs/tags/v0*"]}},
+        "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole"}],
+        "rules": [{"type": "deletion"}],
+    }
+    assert cb.tag_ruleset_findings([weak], template) == [
+        "ruleset protect-release-tags enforcement is 'disabled', expected 'active'",
+        "ruleset protect-release-tags does not target refs/tags/v*",
+        "ruleset protect-release-tags excludes some tags",
+        "ruleset protect-release-tags has bypass actors",
+        "ruleset protect-release-tags does not enforce non_fast_forward",
+        "ruleset protect-release-tags does not enforce update",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("answer", "want"),
+    [
+        ({"enabled": True, "enforced_by_owner": False}, []),
+        ({"enabled": False, "enforced_by_owner": False}, ["immutable releases disabled"]),
+        (None, ["immutable releases disabled"]),
+    ],
+)
+def test_immutable_releases_are_read_from_their_endpoint(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch, answer: object, want: list[str]
+) -> None:
+    monkeypatch.setattr(cb, "gh_json", lambda path: answer)
+    assert cb.check_immutable_releases(OWNER, "demo") == want
+
+
+def test_unreadable_immutable_releases_is_reported_not_guessed(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(path: str) -> object:
+        raise cb.GhError(500, "HTTP 500")
+
+    monkeypatch.setattr(cb, "gh_json", fail)
+    assert cb.check_immutable_releases(OWNER, "demo") == [
+        "could not read immutable releases (HTTP 500)"
+    ]

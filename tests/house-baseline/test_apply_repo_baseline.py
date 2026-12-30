@@ -46,6 +46,7 @@ def assets(ab: ModuleType) -> dict[str, dict[str, Any]]:
         "settings": load("repo-settings.json"),
         "security": load("repo-security-public.json"),
         "ruleset": load("protect-main.ruleset.json"),
+        "tag_ruleset": load("protect-release-tags.ruleset.json"),
     }
 
 
@@ -721,3 +722,88 @@ def test_check_without_replace_leaves_an_existing_ruleset_alone(
     assert any("pass --replace-checks" in n for n in plain.notes)
     replaced = ab.plan(OWNER, repo, state, assets, [], ["CI Summary"], None, None, True)
     assert [c.args[2] for c in replaced.calls] == ["PUT"]
+
+
+def test_immutable_releases_off_plans_a_put(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    plan = do_plan(ab, assets, repo, make_state(ab, repo, immutable_releases=False))
+    assert commands(plan) == ["gh api -X PUT repos/ryanspletzer/demo/immutable-releases"]
+
+
+def test_immutable_releases_on_or_unread_plans_nothing(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    for value in (True, None):
+        plan = do_plan(ab, assets, repo, make_state(ab, repo, immutable_releases=value))
+        assert plan.calls == []
+
+
+def test_immutable_releases_exception_is_a_note(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    state = make_state(ab, repo, immutable_releases=False, terms=["immutable releases"])
+    plan = do_plan(ab, assets, repo, state)
+    assert plan.calls == []
+    assert any("immutable releases disabled" in n for n in plan.notes)
+
+
+def test_light_tier_gets_no_release_protection(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets, private=True, visibility="private")
+    state = make_state(ab, repo, vuln_alerts=True, security_updates=True, immutable_releases=False)
+    assert do_plan(ab, assets, repo, state).calls == []
+
+
+def tag_rulesets(*tag_findings: str, available: bool = True) -> dict[str, Any]:
+    return {
+        "available": available,
+        "exists": True,
+        "others": [],
+        "findings": [],
+        "tag_findings": list(tag_findings),
+    }
+
+
+def test_missing_tag_ruleset_plans_post_of_the_asset(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    rulesets = tag_rulesets("no ruleset named protect-release-tags")
+    plan = do_plan(ab, assets, repo, make_state(ab, repo, rulesets=rulesets))
+    assert len(plan.calls) == 1
+    command = plan.calls[0].command()
+    assert command.startswith("gh api -X POST repos/ryanspletzer/demo/rulesets --input ")
+    assert command.endswith("assets/protect-release-tags.ruleset.json")
+
+
+def test_existing_different_tag_ruleset_plans_nothing(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    rulesets = tag_rulesets("ruleset protect-release-tags does not enforce update")
+    plan = do_plan(ab, assets, repo, make_state(ab, repo, rulesets=rulesets))
+    assert plan.calls == []
+    assert any("protect-release-tags exists but differs" in n for n in plan.notes)
+
+
+def test_tag_ruleset_exception_is_a_note(ab: ModuleType, assets: dict[str, dict[str, Any]]) -> None:
+    repo = make_repo(assets)
+    rulesets = tag_rulesets("no ruleset named protect-release-tags")
+    state = make_state(ab, repo, rulesets=rulesets, terms=["protect-release-tags"])
+    plan = do_plan(ab, assets, repo, state)
+    assert plan.calls == []
+    assert any(n.startswith("skipped (excepted in AGENTS.md)") for n in plan.notes)
+
+
+def test_tag_ruleset_is_not_planned_where_rulesets_are_unavailable(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    rulesets = tag_rulesets("no ruleset named protect-release-tags", available=False)
+    plan = do_plan(ab, assets, repo, make_state(ab, repo, rulesets=rulesets))
+    assert plan.calls == []
