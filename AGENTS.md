@@ -18,6 +18,7 @@ Cursor (Grok Build), and the Antigravity CLI.
 - `plugins/house-baseline/hooks/` — the enforcement hooks Claude Code runs before each shell command,
   and `claude-code.json`, the config that wires them.
 - `tests/<name>/` — pytest suites for a plugin's scripts, kept outside the plugin so installs stay lean.
+- `tests/<name>/evals/` — skill eval cases for the plugin, one directory per case, run by `make eval`.
 - `tests/marketplace/` — checks that the catalogs and manifests agree with each other,
   and that each plugin's license and skills are in order.
 - `tests/repo/` — checks on this repo's own files, such as the hook pins matching the `Makefile`.
@@ -40,6 +41,9 @@ Cursor (Grok Build), and the Antigravity CLI.
 - Spelling: `make spell` (typos, config in `.typos.toml`).
 - Secret scan of the git history: `make secrets` (betterleaks).
 - Plugin validation: `make validate` (Claude Code's validator, pinned in the `Makefile`).
+- Skill evals: `make eval` (`claude plugin eval`).
+  It runs each case several times against a model on your own Claude login,
+  so it is not part of `make check` and CI does not run it.
 - Antigravity's validator: `make validate-agy`.
   It needs `agy` on `PATH` and is not part of `make check`, because CI has no pinned way to install it.
 
@@ -79,6 +83,10 @@ Cursor (Grok Build), and the Antigravity CLI.
   nothing imports across plugins, because each tool installs a plugin as a self-contained copy.
 - Every plugin carries its own `LICENSE`, because an install copies only the plugin's directory.
   It is a copy of the root Unlicense, unless the plugin derives from differently licensed material.
+- A skill whose description limits when it loads ("use only when the user explicitly asks")
+  has an eval case that must load it and one that must not.
+  Run `make eval` after changing a skill's `name` or `description`, and say in the pull request what it reported.
+  A case's graders carry `arm: both`, and its `plugins` entry names the plugin whose `tests/` directory it is in.
 - A plugin's `name` never changes once published, because installs are keyed on it.
   Where a rename cannot be avoided, add `"old-name": "new-name"` to a top-level `renames` map
   in `.claude-plugin/marketplace.json`, which moves Claude Code installs, and never reuse the old name.

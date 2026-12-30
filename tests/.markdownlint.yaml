@@ -1,0 +1,4 @@
+extends: ../.markdownlint.yaml
+# An eval case's prompt.md is the message sent to the agent, word for word,
+# so it cannot open with a heading.
+MD041: false

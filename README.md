@@ -85,6 +85,7 @@ plugins/<name>/
 ├── assets/icon.png
 └── skills/<skill>/SKILL.md
 tests/<name>/                     # pytest suites for a plugin's scripts
+tests/<name>/evals/               # skill eval cases, run by `make eval`
 tests/marketplace/                # checks that the catalogs and manifests agree
 ```
 
@@ -93,6 +94,8 @@ Tests live outside the plugin directories so installs do not carry them.
 ## Local development
 
 `make check` runs ruff, the pytest suites, markdownlint, and `claude plugin validate`.
+`make eval` checks, against a model on your own Claude login, that each skill loads when it should;
+it is not part of `make check`.
 
 Load a plugin from the working tree, without installing:
 
