@@ -76,10 +76,11 @@ RESOLVED_RE = re.compile(r"^Resolved\s+\d+\s+packages?\s+in\b")
 REQ_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+")
 NAME_NORMALIZE_RE = re.compile(r"[-_.]+")
 
-DEPENDABOT_ENTRY_RE = re.compile(r'^\s*-\s*package-ecosystem:\s*["\']?([\w.-]+)["\']?\s*$')
-DEPENDABOT_DIRECTORY_RE = re.compile(r'^\s*directory:\s*["\']?([^"\'\s]+)["\']?\s*$')
-DEPENDABOT_DIRECTORIES_HEADER_RE = re.compile(r"^\s*directories:\s*$")
-DEPENDABOT_LIST_ITEM_RE = re.compile(r'^\s*-\s*["\']?([^"\'\s]+)["\']?\s*$')
+# Each allows a trailing comment: a line that carries one still says the same thing.
+DEPENDABOT_ENTRY_RE = re.compile(r'^\s*-\s*package-ecosystem:\s*["\']?([\w.-]+)["\']?\s*(?:#.*)?$')
+DEPENDABOT_DIRECTORY_RE = re.compile(r'^\s*directory:\s*["\']?([^"\'\s#]+)["\']?\s*(?:#.*)?$')
+DEPENDABOT_DIRECTORIES_HEADER_RE = re.compile(r"^\s*directories:\s*(?:#.*)?$")
+DEPENDABOT_LIST_ITEM_RE = re.compile(r'^\s*-\s*["\']?([^"\'\s#]+)["\']?\s*(?:#.*)?$')
 
 PRUNE_DIRS = {
     ".git",
@@ -211,6 +212,8 @@ def dependabot_covered_dirs(repo_path: Path) -> set[str]:
         current_ecosystem: str | None = None
         in_directories_list = False
         for line in lines:
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
             entry_m = DEPENDABOT_ENTRY_RE.match(line)
             if entry_m:
                 current_ecosystem = entry_m.group(1).lower()
@@ -266,39 +269,42 @@ def load_toml(path: Path) -> dict[str, Any] | None:
         return None
 
 
+def _requirement_strings(value: object) -> list[str]:
+    """Return the strings of a requirement list; a value that is no list holds none.
+
+    A mistyped table (a bare string, a number) is then read as empty rather
+    than raising or being walked character by character.
+    """
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
 def direct_dep_names_from_pyproject(data: dict[str, Any]) -> set[str]:
     """Collect normalized direct dependency names from a parsed pyproject.toml."""
     names: set[str] = set()
 
     project = data.get("project")
     if isinstance(project, dict):
-        for req in project.get("dependencies") or []:
-            if isinstance(req, str):
-                names.add(normalize_name(extract_requirement_name(req)))
+        for req in _requirement_strings(project.get("dependencies")):
+            names.add(normalize_name(extract_requirement_name(req)))
         optional = project.get("optional-dependencies")
         if isinstance(optional, dict):
             for group in optional.values():
-                if isinstance(group, list):
-                    for req in group:
-                        if isinstance(req, str):
-                            names.add(normalize_name(extract_requirement_name(req)))
+                for req in _requirement_strings(group):
+                    names.add(normalize_name(extract_requirement_name(req)))
 
     dep_groups = data.get("dependency-groups")
     if isinstance(dep_groups, dict):
         for group in dep_groups.values():
-            if isinstance(group, list):
-                for item in group:
-                    # Skip {include-group = "..."} entries; only plain
-                    # requirement strings are direct dependencies here.
-                    if isinstance(item, str):
-                        names.add(normalize_name(extract_requirement_name(item)))
+            # {include-group = "..."} entries are skipped: only plain
+            # requirement strings are direct dependencies here.
+            for req in _requirement_strings(group):
+                names.add(normalize_name(extract_requirement_name(req)))
 
     tool = data.get("tool")
     tool_uv = tool.get("uv") if isinstance(tool, dict) else None
     if isinstance(tool_uv, dict):
-        for req in tool_uv.get("dev-dependencies") or []:
-            if isinstance(req, str):
-                names.add(normalize_name(extract_requirement_name(req)))
+        for req in _requirement_strings(tool_uv.get("dev-dependencies")):
+            names.add(normalize_name(extract_requirement_name(req)))
 
     return names
 
