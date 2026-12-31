@@ -89,7 +89,7 @@ AGENTS_STUB = (
     "\n"
     "## Commands\n"
     "\n"
-    '- Markdown: `npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules"`.\n'
+    '- Markdown: `npx --yes markdownlint-cli2@0.25.0 "**/*.md" "#node_modules"`.\n'
 )
 # Any of these names, with any extension, is the repo's license already.
 LICENSE_STEMS = ("LICENSE", "LICENCE", "COPYING")

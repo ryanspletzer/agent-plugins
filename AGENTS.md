@@ -63,7 +63,7 @@ Cursor (Grok Build), and the Antigravity CLI.
   Codex, Cursor, and Antigravity do not load them from the plugin and run them from `~/.agents/hooks`;
   the home repo's `sync-agent-plugins` skill copies them there, so change a hook here and run that skill.
 - All Markdown must pass `markdownlint-cli2` (config in `.markdownlint.yaml`):
-  `npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules"`.
+  `npx --yes markdownlint-cli2@0.25.0 "**/*.md" "#node_modules"`.
 - Use semantic line breaks (one sentence per line).
 - Adding a plugin means adding its directory and an entry in all three marketplace files.
   `tests/marketplace` fails when the catalogs list different plugins or a listed plugin lacks a manifest.
