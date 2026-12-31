@@ -18,6 +18,7 @@ PLUGIN = REPO / "plugins/dep-hygiene"
 LIB = PLUGIN / "lib/checkout.py"
 SCRIPTS = [
     PLUGIN / "skills/refresh-uv-locks/scripts/refresh_uv_locks.py",
+    PLUGIN / "skills/update-pinned-tools/scripts/update_pinned_tools.py",
     PLUGIN / "skills/update-uv-pins/scripts/update_uv_pins.py",
 ]
 

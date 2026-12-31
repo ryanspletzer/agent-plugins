@@ -125,6 +125,7 @@ Weekly, alongside the Dependabot run:
 | ---- | ----- |
 | Report outdated pins | `check-pinned-tools` |
 | Bump uv pins in workflows | `update-uv-pins` |
+| Bump `uvx`, `npx`, hook, and Docker tool pins | `update-pinned-tools` |
 | Report stale lockfiles | `check-stale-locks` |
 | Report missing cool-downs | `check-cooldowns` |
 | Refresh `uv.lock` files | `refresh-uv-locks` |
