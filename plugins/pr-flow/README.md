@@ -1,6 +1,7 @@
 # pr-flow
 
-Five scripted skills that take a change from the working tree to a merged pull request.
+Six scripted skills that take a change from the working tree to a merged pull request,
+and a set of merged changes to a tagged release.
 Each is deterministic: the agent writes the commit message and pull request body,
 and a script does every `git` and `gh` step.
 
@@ -11,6 +12,7 @@ and a script does every `git` and `gh` step.
 | `check-pr` | Reports a pull request's checks and, for each failed one, the failed step and the log around the error |
 | `merge-pr` | Checks a pull request is ready, merges it with the method the repo allows, verifies, and syncs the local clone |
 | `merge-fleet-prs` | Merges the pull request on one branch name in every local clone of your repos that has one open |
+| `cut-release` | Picks the next version from the commits since the last tag, cuts the changelog section for it, and, after that pull request merges, pushes the signed tag |
 
 ## Requirements
 
@@ -41,6 +43,8 @@ In any other repo `open-pr` skips the format checks and `merge-pr` uses the meth
 - `check-pr` only reads: it never re-runs a job or changes the pull request.
 - `merge-pr` never passes `--admin`, never retries with another method, and never rewrites a branch.
 - `merge-fleet-prs` merges through `merge-pr`, one pull request per repo, and only with `--apply`.
+- `cut-release` edits only `CHANGELOG.md`, and pushes only the one signed tag, each only with `--apply`.
+  It never moves, deletes, or overwrites a tag, and never tags while entries are still unreleased.
 
 ## Layout
 
