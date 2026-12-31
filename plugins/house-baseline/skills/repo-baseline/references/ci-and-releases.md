@@ -17,6 +17,11 @@ Minimum jobs:
 - Check spelling with typos.
 - The language's formatter, linter, and tests.
 
+`assets/ci.yml` is the workflow with every job above but the language's, and the `CI Summary` job.
+`scripts/scaffold_repo.py` places it in a repo that has no workflow (see `standard-files.md`).
+Add one job per language in the same form, and name it in the summary job's `needs`.
+Its `npx` step reads the cool-down from the repo-root `.npmrc`, which the scaffold places with it.
+
 For a repo with workflows, the checker reports each of
 `markdownlint-cli2`, `actionlint`, `zizmor`, `betterleaks`, and `typos`
 that no workflow, root `Makefile`, or root `package.json` names,

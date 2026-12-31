@@ -1,6 +1,7 @@
 # Standard files
 
-Templates are in `assets/`; copy them, then adapt to the repo.
+Templates are in `assets/`.
+Place them with `scripts/scaffold_repo.py` (see Placing the files), then adapt them to the repo.
 
 ## Every repo
 
@@ -15,6 +16,37 @@ Templates are in `assets/`; copy them, then adapt to the repo.
 | `.markdownlint.yaml` | From `assets/markdownlint.yaml`; YAML, `line_length: 120` |
 | `.pre-commit-config.yaml` | From `assets/pre-commit-config.yaml`; the git hooks, run by prek; see below |
 | `.vscode/extensions.json` | The base extensions below, plus what the project needs |
+
+## Placing the files
+
+Place the standard files with the script rather than by copying templates.
+It is a dry run that prints the plan until `--apply` is passed:
+
+```bash
+uv run --script scripts/scaffold_repo.py --repo-dir PATH
+```
+
+It creates each file in the tables on this page that the repo lacks,
+and never overwrites, merges, or deletes one that is already there,
+so it is safe on a repo that has some of them.
+
+- The default is the gated tier. Pass `--light` for a private repo without workflows,
+  and `--public` to add `LICENSE` (the Unlicense) and `SECURITY.md`.
+- `README.md` and `AGENTS.md` are stubs named after the repo, and `.gitignore` a starting point;
+  fill them in.
+- `.pre-commit-config.yaml` gets the hooks and pins of the CI the repo will have,
+  by the rules under Git hooks.
+- A repo whose CI is a workflow under another name gets no `ci.yml`; a note says so.
+- A license under another name (`LICENSE.md`, `COPYING`) counts, and none is added.
+  For MIT, write the file first.
+
+Outcomes are `CHANGED`, `WOULD_CHANGE`, `IN_SYNC`, `BLOCKED` (not a repository root,
+or `--light` with `--public`), and `FAILED`.
+The report ends with the steps the script leaves to a person or agent:
+the language's CI job, Dependabot ecosystem, and hooks, the status badge,
+`prek install`, and the repo settings.
+It places no `.devcontainer`, `CHANGELOG.md`, or contribution-policy workflow; those need a reason.
+Do not run it in a fork or a clone of someone else's repo: it cannot tell, and the baseline does not apply there.
 
 ## Commit message template
 
@@ -149,7 +181,8 @@ language support, linters, formatters, debuggers, and framework tools
 | File | Notes |
 | ---- | ----- |
 | `.github/dependabot.yml` | From `assets/dependabot.yml`; always covers `github-actions` |
-| `.github/workflows/ci.yml` | See `ci-and-releases.md` |
+| `.github/workflows/ci.yml` | From `assets/ci.yml`, plus the language's jobs; see `ci-and-releases.md` |
+| `.npmrc` | From `assets/npmrc`; carries the dependency cool-down to the runner's `npx` |
 | `.github/zizmor.yml` | From `assets/zizmor.yml`; only where the repo has workflows |
 | `.typos.toml` | From `assets/typos.toml`; only where the repo has workflows |
 | `.betterleaksignore` | Only where the secret scan has accepted findings; see `ci-and-releases.md` |
@@ -158,7 +191,7 @@ language support, linters, formatters, debuggers, and framework tools
 
 | File | Notes |
 | ---- | ----- |
-| `LICENSE` | Unlicense by default; MIT for a published package or extension |
+| `LICENSE` | Unlicense by default, from `assets/LICENSE`; MIT for a published package or extension |
 | `SECURITY.md` | From `assets/SECURITY.md` |
 
 ## Status badge (public repos)
