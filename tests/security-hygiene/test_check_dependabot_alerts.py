@@ -228,7 +228,7 @@ def test_main_reports_every_repo_as_json(
         "o/b": [],
         "o/c": "gh: Dependabot alerts are disabled for this repository. (HTTP 403)",
     }
-    monkeypatch.setattr(check, "run_gh", fake_gh(check, answers))
+    monkeypatch.setattr(check.gh_alerts, "run_gh", fake_gh(check, answers))
 
     assert check.main(["--owner", "o", "--json"]) == 0
 
@@ -244,7 +244,7 @@ def test_main_reports_every_repo_as_json(
 def test_main_applies_the_filters(
     check: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(check, "run_gh", fake_gh(check, {"o/a": [make_alert()]}))
+    monkeypatch.setattr(check.gh_alerts, "run_gh", fake_gh(check, {"o/a": [make_alert()]}))
 
     assert check.main(["--repo", "o/a", "--scope", "runtime"]) == 0
 
@@ -260,7 +260,7 @@ def test_main_with_repo_does_not_list_the_owner(
         assert "search/repositories" not in args
         return ""
 
-    monkeypatch.setattr(check, "run_gh", run_gh)
+    monkeypatch.setattr(check.gh_alerts, "run_gh", run_gh)
 
     assert check.main(["--repo", "o/a"]) == 0
     assert "CLEAN (1):" in capsys.readouterr().out
@@ -269,7 +269,9 @@ def test_main_with_repo_does_not_list_the_owner(
 def test_main_exits_one_when_a_repo_cannot_be_read(
     check: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(check, "run_gh", fake_gh(check, {"o/a": "gh: Not Found (HTTP 404)"}))
+    monkeypatch.setattr(
+        check.gh_alerts, "run_gh", fake_gh(check, {"o/a": "gh: Not Found (HTTP 404)"})
+    )
 
     assert check.main(["--owner", "o"]) == 1
     assert "o/a  gh: Not Found (HTTP 404)" in capsys.readouterr().out
@@ -281,7 +283,7 @@ def test_main_exits_one_when_the_repos_cannot_be_listed(
     def run_gh(args: list[str]) -> str:
         raise check.GhError("gh: Bad credentials (HTTP 401)")
 
-    monkeypatch.setattr(check, "run_gh", run_gh)
+    monkeypatch.setattr(check.gh_alerts, "run_gh", run_gh)
 
     assert check.main(["--owner", "o"]) == 1
     assert "Bad credentials" in capsys.readouterr().err
@@ -290,39 +292,42 @@ def test_main_exits_one_when_the_repos_cannot_be_listed(
 # --- properties -------------------------------------------------------------------
 
 text = st.text(max_size=20)
-maybe = st.none() | text | st.integers() | st.dictionaries(text, st.none() | text, max_size=3)
-ALERTS = st.dictionaries(
-    st.sampled_from(
-        [
-            "number",
-            "created_at",
-            "html_url",
-            "dependency",
-            "security_advisory",
-            "security_vulnerability",
-        ]
-    ),
-    st.none()
-    | st.integers(min_value=0, max_value=10**6)
-    | text
-    | st.dictionaries(
-        st.sampled_from(
-            ["package", "scope", "severity", "summary", "first_patched_version", "manifest_path"]
+maybe_text = st.none() | text
+
+
+def objects(**fields: st.SearchStrategy[Any]) -> st.SearchStrategy[Any]:
+    """An object GitHub may send as null, or with any of its fields missing."""
+    return st.none() | st.fixed_dictionaries({}, optional=fields)
+
+
+# The shape GitHub documents, with every field optional or null and every
+# string arbitrary: an object is never a string, but it may be absent.
+ALERTS = st.fixed_dictionaries(
+    {},
+    optional={
+        "number": st.none() | st.integers(min_value=0, max_value=10**6),
+        "created_at": maybe_text,
+        "html_url": maybe_text,
+        "dependency": objects(
+            package=objects(name=maybe_text, ecosystem=maybe_text),
+            manifest_path=maybe_text,
+            scope=maybe_text,
+            relationship=maybe_text,
         ),
-        st.none() | text | st.dictionaries(st.sampled_from(["name", "identifier"]), maybe),
-        max_size=4,
-    ),
-    max_size=6,
+        "security_advisory": objects(
+            ghsa_id=maybe_text, cve_id=maybe_text, summary=maybe_text, severity=maybe_text
+        ),
+        "security_vulnerability": objects(
+            severity=maybe_text,
+            vulnerable_version_range=maybe_text,
+            first_patched_version=objects(identifier=maybe_text),
+        ),
+    },
 )
 
 
 @given(ALERTS)
 def test_any_alert_flattens_and_renders(alert: dict[str, Any]) -> None:
-    if not isinstance(alert.get("number"), int | None):
-        alert["number"] = None
-    for key in ("dependency", "security_advisory", "security_vulnerability"):
-        if not isinstance(alert.get(key), dict | None):
-            alert[key] = None
     flat = MODULE.normalize_alert("o/r", alert, NOW)
     assert flat["severity"] in MODULE.RANK
     assert flat["age_days"] is None or flat["age_days"] >= 0
