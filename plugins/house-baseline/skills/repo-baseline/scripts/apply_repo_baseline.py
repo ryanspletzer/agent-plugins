@@ -59,7 +59,8 @@ OUT_OF_SCOPE = (
     "out of scope (run the checker): standard files, Dependabot config, labels, "
     "default branch name, description and topics. The pull request creation policy "
     "is changed only when --pull-requests is passed. No API sets grouped security "
-    "updates, malware alerts, automatic dependency submission, or commit comments; "
+    "updates, malware alerts, automatic dependency submission, Copilot Autofix, "
+    "agentic autofix, scan for AI applications, or commit comments; "
     "see references/github-settings.md."
 )
 
@@ -116,7 +117,7 @@ def read_state(owner: str, name: str) -> dict[str, Any]:
 
     Returns {"repo": object, "tier": str, "workflows": bool, "terms": [...],
     "vuln_alerts": bool|None, "security_updates": bool|None (private repos),
-    "pvr": bool|None, "code_scanning": str|None,
+    "pvr": bool|None, "code_scanning": str|None, "ai_scan": dict|None,
     "workflow_perms": dict|None, "immutable_releases": bool|None (gated repos),
     "rulesets": {"available": bool, "protect_main": dict|None,
     "others": [names], "findings": [str], "tag_findings": [str]}|None}.
@@ -147,6 +148,7 @@ def read_details(owner: str, repo: dict[str, Any]) -> dict[str, Any]:
             "security_updates": None,
             "pvr": None,
             "code_scanning": None,
+            "ai_scan": None,
             "workflow_perms": None,
             "immutable_releases": None,
             "rulesets": None,
@@ -162,6 +164,7 @@ def read_details(owner: str, repo: dict[str, Any]) -> dict[str, Any]:
                 checker.read_code_scanning(owner, name),
                 checker.read_workflow_text(owner, name) if workflows else "",
             )
+            state["ai_scan"] = checker.read_ai_scan(owner, name)
         if state["tier"] == "gated":
             state["workflow_perms"] = checker.gh_json(
                 f"repos/{owner}/{name}/actions/permissions/workflow"
@@ -401,6 +404,23 @@ def public_calls(
             calls.append(
                 Call(["api", "-X", "PATCH", path, "-f", "state=configured"], "CodeQL default setup")
             )
+
+    want_scan = checker.load_asset(checker.AI_SCAN_ASSET)
+    chosen_scan: dict[str, Any] = {}
+    for key, finding in checker.ai_scan_findings(state.get("ai_scan"), want_scan).items():
+        if is_excepted(finding, terms):
+            notes.append(f"skipped (excepted in AGENTS.md): {finding}")
+        else:
+            chosen_scan[key] = want_scan[key]
+    if chosen_scan:
+        path = f"repos/{owner}/{name}/code-scanning/ai-scan"
+        calls.append(
+            Call(
+                ["api", "-X", "PATCH", path, "--input", BODY_PLACEHOLDER],
+                "AI Scan",
+                body=chosen_scan,
+            )
+        )
     return calls
 
 

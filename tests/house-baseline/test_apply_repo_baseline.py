@@ -197,6 +197,40 @@ def test_codeql_default_setup_planned_from_the_checker_finding(
     assert result.notes == [f"skipped (excepted in AGENTS.md): {finding}"]
 
 
+def test_ai_scan_patch_carries_only_the_switches_that_are_on(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    scan = {
+        "pr_scan": "enabled",
+        "repository_scan": "disabled",
+        "scheduled_repository_scan": "disabled",
+    }
+    plan = do_plan(ab, assets, repo, make_state(ab, repo, ai_scan=scan))
+    assert [c.purpose for c in plan.calls] == ["AI Scan"]
+    assert plan.calls[0].args[:4] == [
+        "api",
+        "-X",
+        "PATCH",
+        "repos/ryanspletzer/demo/code-scanning/ai-scan",
+    ]
+    assert plan.calls[0].body == {"pr_scan": "disabled"}
+    excepted = do_plan(ab, assets, repo, make_state(ab, repo, ai_scan=scan, terms=["pr_scan"]))
+    assert excepted.calls == []
+    assert excepted.notes == [
+        "skipped (excepted in AGENTS.md): AI Scan pr_scan is 'enabled', expected 'disabled'"
+    ]
+
+
+def test_ai_scan_off_or_unavailable_plans_nothing(
+    ab: ModuleType, assets: dict[str, dict[str, Any]]
+) -> None:
+    repo = make_repo(assets)
+    off = dict.fromkeys(("pr_scan", "repository_scan", "scheduled_repository_scan"), "disabled")
+    assert do_plan(ab, assets, repo, make_state(ab, repo, ai_scan=off)).calls == []
+    assert do_plan(ab, assets, repo, make_state(ab, repo, ai_scan=None)).calls == []
+
+
 def test_all_security_features_off_uses_the_asset_file(
     ab: ModuleType, assets: dict[str, dict[str, Any]]
 ) -> None:

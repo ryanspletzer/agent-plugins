@@ -134,13 +134,20 @@ Public repos, with values in `assets/repo-security-public.json`:
   Use default setup, which needs no workflow file and follows the repo's languages as they change.
   A repo that needs a custom build or query suite carries a workflow using `github/codeql-action` instead;
   the checker accepts either.
+- AI Scan is off, with values in `assets/repo-ai-scan.json`:
+  AI Scan for pull requests, AI Scan for repositories, and its weekly schedule.
+  All three consume AI credits, billed to the account even on a public repo,
+  and GitHub publishes no cost per scan (as of 2026-12-30).
+  A repo that turns one on records it as an exception, naming the switch as the checker prints it
+  (for example `pr_scan`).
+  Set a budget that stops usage at its limit first, under **Billing > Budgets and alerts** on the account.
 
 Private repos, both tiers:
 
 - Dependabot alerts and Dependabot security updates are on.
   Turning alerts on also turns on the dependency graph, which public repos always have.
 - The checker reads both, and `apply_repo_baseline.py` turns them on, alerts first.
-- Secret scanning, private vulnerability reporting, and CodeQL stay public-only:
+- Secret scanning, private vulnerability reporting, CodeQL, and AI Scan stay public-only:
   GitHub Free does not offer them on private repos.
 
 Gated repos, public or private:
@@ -157,6 +164,7 @@ gh api -X PATCH "repos/OWNER/REPO" --input assets/repo-security-public.json
 gh api -X PUT "repos/OWNER/REPO/vulnerability-alerts"
 gh api -X PUT "repos/OWNER/REPO/private-vulnerability-reporting"
 gh api -X PATCH "repos/OWNER/REPO/code-scanning/default-setup" -f state=configured
+gh api -X PATCH "repos/OWNER/REPO/code-scanning/ai-scan" --input assets/repo-ai-scan.json
 gh api -X PUT "repos/OWNER/REPO/actions/permissions/workflow" \
   -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
 ```
@@ -186,6 +194,15 @@ Per repo, under **Settings > Advanced Security**:
 - **Dependabot version updates** come from the repo's `.github/dependabot.yml`
   (see `ci-and-releases.md`), never from the **Create dependabot.yml** button.
 - **Runner type** stays on the standard GitHub runner.
+- **Copilot Autofix** is on in public repos.
+  It suggests fixes on CodeQL alerts, needs CodeQL set up, and consumes no AI credits.
+- **Agentic autofix** is off.
+  It assigns a code scanning alert to Copilot, which opens a fix pull request, and consumes AI credits.
+  `POST /repos/OWNER/REPO/code-scanning/agentic-autofixes` starts a fix, but no endpoint reads or sets the switch.
+- **Scan for AI applications** is off.
+  It comments on pull requests about risks in AI applications and agents, such as indirect prompt injection,
+  and consumes AI credits.
+  Turn it on, as a recorded exception, only in a repo that builds one.
 
 Account-wide, under **Settings > Code security** on the account (set 2026-12-30):
 
