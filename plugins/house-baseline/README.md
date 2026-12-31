@@ -4,7 +4,7 @@ Ryan Spletzer's house standards, as three skills an agent reads before it sets u
 
 | Skill | What it covers |
 | ----- | -------------- |
-| `repo-baseline` | GitHub repo settings, the `protect-main` ruleset, security features, standard files, CI layout, Dependabot, and releases, with scripts that audit drift and apply the settings |
+| `repo-baseline` | GitHub repo settings, the `protect-main` ruleset, security features, standard files, CI layout, Dependabot, and releases, with scripts that place the standard files, audit drift, and apply the settings |
 | `house-rules` | The rules for every change: Markdown style, git workflow, GitHub Actions hardening, scripted work, Python packaging with uv, and PowerShell module management |
 | `code-baseline` | Per-language tooling rules for Python, TypeScript, shell, PowerShell, C#, YAML, and Dockerfiles, the three-day dependency cool-down, and a scaffold for the Python configuration |
 
@@ -63,6 +63,8 @@ so the rules live in one place and reach every session that has this plugin.
   only when `--fold-ruleset` names one to merge into `protect-main`
   or `--replace-checks` sets the checks `protect-main` requires.
 - `scaffold.py` is a dry run unless `--apply` is passed and never overwrites existing configuration.
+- `scaffold_repo.py` and `scaffold_devcontainer.py` are dry runs unless `--apply` is passed,
+  and create only files the repo lacks.
 
 ## Installation
 

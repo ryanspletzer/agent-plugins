@@ -34,6 +34,13 @@ which offers no rulesets on private repos; everything else in the gated tier sti
 
 Templates live in `assets/`.
 
+## Setting up a repo
+
+1. Place the standard files with `scripts/scaffold_repo.py`; `references/standard-files.md` says how.
+   It never overwrites a file, so it also fills the gaps in a repo that has some of them.
+2. Follow the next steps it prints, and commit the result.
+3. Apply the settings and rulesets (see Applying the baseline), then audit (see Auditing drift).
+
 ## Auditing drift
 
 The check is scripted, deterministic, and read-only.
