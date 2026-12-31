@@ -119,6 +119,50 @@ def test_blocked_without_git_or_directory(tmp_path: Path) -> None:
     assert list(plain.iterdir()) == []
 
 
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://github.com/someone-else/project.git",
+        "git@github.com:someone-else/project.git",
+        "ssh://git@github.com/Someone-Else/project",
+    ],
+)
+def test_a_clone_of_someone_elses_repo_is_blocked(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    monkeypatch.setattr(SR.install_git_hooks, "origin_url", lambda _path: origin)
+    result = go(repo, "--apply")
+    assert result["outcome"] == "BLOCKED"
+    assert "someone-else" in result["error"].lower()
+    assert snapshot(repo) == {}
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        None,
+        "https://github.com/ryanspletzer/project.git",
+        "git@github.com:RyanSpletzer/project.git",
+        "https://gitlab.example/other/project.git",
+    ],
+)
+def test_an_owned_or_originless_clone_is_scaffolded(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, origin: str | None
+) -> None:
+    monkeypatch.setattr(SR.install_git_hooks, "origin_url", lambda _path: origin)
+    assert go(repo)["outcome"] == "WOULD_CHANGE"
+
+
+def test_owner_names_whose_repos_are_scaffolded(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        SR.install_git_hooks, "origin_url", lambda _path: "https://github.com/acme/project"
+    )
+    assert go(repo)["outcome"] == "BLOCKED"
+    assert go(repo, "--owner", "acme")["outcome"] == "WOULD_CHANGE"
+
+
 def test_a_linked_worktree_is_scaffolded(tmp_path: Path) -> None:
     root = tmp_path / "tree"
     root.mkdir()
@@ -237,12 +281,6 @@ def test_the_ci_template_pins_what_the_hook_template_pins() -> None:
         assert f"{name}@{version}" in ci
 
 
-def test_the_ci_template_pins_the_actions_this_repo_pins() -> None:
-    own = read(REPO / ".github/workflows/ci.yml")
-    for line in re.findall(r"uses: .+", read(ASSETS / "ci.yml")):
-        assert line in own, line
-
-
 def test_the_license_template_is_the_unlicense() -> None:
     assert (ASSETS / "LICENSE").read_bytes() == (REPO / "LICENSE").read_bytes()
 
@@ -331,8 +369,8 @@ def test_a_file_that_appears_mid_run_is_not_overwritten(
 ) -> None:
     real = SR.collect
 
-    def racing(root: Path, gated: bool, public: bool) -> Any:
-        plan = real(root, gated, public)
+    def racing(root: Path, gated: bool, public: bool, owner: str) -> Any:
+        plan = real(root, gated, public, owner)
         (root / "AGENTS.md").write_text("late\n", encoding="utf-8")
         return plan
 

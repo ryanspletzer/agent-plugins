@@ -19,6 +19,10 @@ and never overwrites, merges, or deletes a file that is already there:
 The git hooks file is rendered by ``write_git_hooks`` for the CI the repo will
 have once the plan is applied, so its hooks and pins match that workflow.
 
+The house baseline does not apply to someone else's project, so a clone whose
+``origin`` is another owner's GitHub repo is BLOCKED. A clone with no origin
+yet, such as a repo just created, is scaffolded.
+
 Without ``--apply`` it is a dry run that prints the plan. Decisions are pure
 functions over names and text; only ``collect`` and ``apply_plan`` touch the
 filesystem. Exactly one outcome is reported: IN_SYNC, WOULD_CHANGE, CHANGED,
@@ -38,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # Imported after the path insert so the sibling modules resolve.
 import check_repo_baseline as checker
+import install_git_hooks
 import write_git_hooks
 import write_gitmessage
 
@@ -100,6 +105,17 @@ class Create:
 
 
 # --- Pure decisions --------------------------------------------------------
+
+
+def foreign_owner(origin: str | None, owner: str) -> str | None:
+    """Return the owner ``origin`` names when it is not ``owner``, else None.
+
+    None too for a clone with no origin, or one that is not on GitHub.
+    """
+    named = install_git_hooks.origin_owner(origin)
+    if named is None or named.lower() == owner.lower():
+        return None
+    return named
 
 
 def has_license(root_names: set[str]) -> bool:
@@ -248,12 +264,20 @@ def read_assets() -> dict[str, str]:
     return {name: (checker.ASSETS_DIR / name).read_text(encoding="utf-8") for name in names}
 
 
-def collect(root: Path, gated: bool, public: bool) -> tuple[list[Create], list[str], list[str]]:
+def collect(
+    root: Path, gated: bool, public: bool, owner: str
+) -> tuple[list[Create], list[str], list[str]]:
     """Read the repo at ``root`` and plan; raises Blocked."""
     if not root.is_dir():
         raise Blocked(f"{root} is not a directory.")
     if not (root / ".git").exists():
         raise Blocked(f"No .git in {root}; run this from a repository root.")
+    other = foreign_owner(install_git_hooks.origin_url(root), owner)
+    if other:
+        raise Blocked(
+            f"origin is {other}'s repo, not one of {owner}'s; "
+            "the house baseline does not apply to someone else's project."
+        )
     existing = {path.name for path in root.iterdir()}
     existing |= {path for path in wanted_paths(gated=True, public=True) if (root / path).exists()}
     has_workflow, ci_text = write_git_hooks.read_ci_text(root)
@@ -289,7 +313,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         result.update(outcome="BLOCKED", error="A public repo is gated; drop --light or --public.")
         return result
     try:
-        creates, kept, notes = collect(root, not args.light, args.public)
+        creates, kept, notes = collect(root, not args.light, args.public, args.owner)
     except Blocked as err:
         result.update(outcome="BLOCKED", error=str(err))
         return result
@@ -351,6 +375,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--public", action="store_true", help="A public repo: add LICENSE and SECURITY.md."
+    )
+    parser.add_argument(
+        "--owner",
+        default="ryanspletzer",
+        help="GitHub owner whose repos are scaffolded (default: ryanspletzer).",
     )
     parser.add_argument(
         "--apply", action="store_true", help="Write the planned files (default: dry run)."
