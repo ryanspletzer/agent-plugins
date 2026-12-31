@@ -4,7 +4,7 @@ A script that branches off the default branch in a live checkout has to put
 the checkout back afterwards. The checkout is not always on a branch: a linked
 worktree is often on a detached HEAD, where ``git rev-parse --abbrev-ref HEAD``
 answers ``HEAD`` and switching back to that name fails. Imported by the
-*-uv-* skill scripts.
+skill scripts that branch.
 """
 
 from __future__ import annotations

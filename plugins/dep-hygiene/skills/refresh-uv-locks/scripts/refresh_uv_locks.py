@@ -66,6 +66,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 import check_stale_locks as check  # noqa: E402
 from checkout import saved_checkout  # noqa: E402
 from gh_rest import create_pr  # noqa: E402
+from signing import preflight_signing  # noqa: E402
 
 REFRESH_VERDICTS = {"STALE", "DIRECT_ONLY"}
 BRANCH_PREFIX = "chore/refresh-uv-locks-"
@@ -114,56 +115,6 @@ def run_uv_upgrade(project_dir: Path, timeout: int) -> str | None:
         return f"failed to run uv: {exc}"
     if result.returncode != 0:
         return f"uv exited {result.returncode}: {_tail(result.stderr)}"
-    return None
-
-
-# --- Preflight -----------------------------------------------------------
-
-
-def git_config(key: str) -> str | None:
-    """Return a global git config value, or None when unset."""
-    result = subprocess.run(
-        ["git", "config", "--global", "--get", key],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.stdout.strip() if result.returncode == 0 else None
-
-
-def preflight_signing(timeout: int) -> str | None:
-    """Make sure commit signing can succeed before any lock is touched.
-
-    When ``commit.gpgsign`` is on with the OpenPGP format, sign a throwaway
-    message with the configured key. This raises the pinentry / hardware
-    token prompt once, up front, so a cancelled or unavailable key fails
-    fast instead of after every lock has been regenerated. Returns an
-    error note, or None when signing works or is not configured.
-    """
-    if (git_config("commit.gpgsign") or "").lower() != "true":
-        return None
-    if (git_config("gpg.format") or "openpgp").lower() != "openpgp":
-        return None
-    gpg = git_config("gpg.program") or "gpg"
-    key = git_config("user.signingkey")
-    cmd = [gpg, "--detach-sign", "--output", os.devnull, "-"]
-    if key:
-        cmd[1:1] = ["--local-user", key]
-    try:
-        result = subprocess.run(
-            cmd,
-            input="",
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return f"signing prompt not answered within {timeout}s"
-    except OSError as exc:
-        return f"failed to run {gpg}: {exc}"
-    if result.returncode != 0:
-        return _tail(result.stderr)
     return None
 
 

@@ -13,7 +13,8 @@ This skill is fully scripted, deterministic, and read-only.
 The model must not resolve versions or query GitHub itself.
 Instead, run the script below and report its output.
 The script never edits files or drives git — it only inspects and reports.
-To actually update uv pins afterwards, use the `update-uv-pins` skill.
+To actually update the pins afterwards, use the `update-uv-pins` skill for uv
+and the `update-pinned-tools` skill for the PyPI, npm, and Docker Hub pins.
 
 Paths below are relative to this skill's directory,
 the base directory your harness reports when it loads the skill.
