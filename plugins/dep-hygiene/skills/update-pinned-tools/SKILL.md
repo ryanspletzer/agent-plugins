@@ -73,14 +73,17 @@ Each repo with an outdated pin is assigned exactly one outcome:
 - `UPDATED` — the pull request is open; its URL is shown.
 - `WOULD_UPDATE` — dry run; the bumps listed would be made.
 - `SKIPPED` — nothing was changed; the reason is shown:
+  the repo is archived on GitHub,
+  a pinned-tools pull request from an earlier run is still open (its URL is shown),
   uncommitted changes in a file to rewrite, no pin that could be rewritten,
   or no outdated pin left on the default branch.
 - `FAILED` — a `git` or `gh` command failed.
-  A commit that could not be made leaves no rewritten file behind.
+  A commit or push that did not go through leaves no rewritten file and no local branch behind.
+  When the push went through and only the pull request failed, the reason names the pushed branch.
 
 The script exits `1` if any repo is `FAILED`.
 
 ## Note
 
-This skill requires an authenticated `gh` CLI with permission to push,
+This skill requires an authenticated `gh` CLI, for the dry run too, with permission to push,
 and network access to `pypi.org`, `registry.npmjs.org`, and `hub.docker.com`.

@@ -402,3 +402,87 @@ def test_a_failed_push_leaves_no_rewritten_file_behind(
     assert git(repo, "branch", "--show-current") == "main"
     assert git(repo, "status", "--porcelain") == ""
     assert "ruff@0.17.6" in (repo / ".github/workflows/ci.yml").read_text()
+
+
+def test_a_refused_push_leaves_no_local_branch(up: ModuleType, repo: Path) -> None:
+    hook = repo.parent / "origin.git" / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\necho 'remote: read-only' >&2\nexit 1\n")
+    hook.chmod(0o755)
+    before = git(repo, "branch", "--list")
+
+    result = up.update_repo("demo", repo, plan(up, repo), lambda: plan(up, repo))
+
+    assert result["outcome"] == "FAILED"
+    assert "read-only" in result["reason"]
+    assert git(repo, "branch", "--list") == before
+    assert git(repo, "status", "--porcelain") == ""
+    assert "ruff@0.17.6" in (repo / ".github/workflows/ci.yml").read_text()
+
+
+def test_a_failed_pull_request_keeps_the_pushed_branch(
+    up: ModuleType, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: Any) -> str:
+        raise subprocess.CalledProcessError(1, ["gh"], "", "gh: refused")
+
+    monkeypatch.setattr(up, "create_pr", refuse)
+    result = up.update_repo("demo", repo, plan(up, repo), lambda: plan(up, repo))
+    assert result["reason"].startswith("branch chore/update-pinned-tools-")
+    assert " is pushed, no PR: gh: refused" in result["reason"]
+    assert "chore/update-pinned-tools-" in git(repo, "branch", "--list")
+
+
+# --- skip_reason ------------------------------------------------------------------
+
+ORIGIN = "https://github.com/ryanspletzer/demo.git"
+
+
+def fake_api(archived: str, pulls: str) -> Any:
+    def api(args: list[str]) -> str:
+        if args[0] == "repos/ryanspletzer/demo":
+            return archived
+        assert args[0] == "repos/ryanspletzer/demo/pulls?state=open&per_page=100"
+        return pulls
+
+    return api
+
+
+def test_an_open_repo_without_a_bump_pull_request_is_not_skipped(up: ModuleType) -> None:
+    pulls = '[{"head": {"ref": "feat/other"}, "html_url": "https://example.invalid/pull/1"}]'
+    assert up.skip_reason(ORIGIN, fake_api("false", pulls)) is None
+    assert up.skip_reason(ORIGIN, fake_api("false", "[]")) is None
+
+
+def test_an_archived_repo_is_skipped(up: ModuleType) -> None:
+    assert up.skip_reason(ORIGIN, fake_api("true", "[]")) == "the repo is archived on GitHub"
+
+
+def test_a_repo_with_an_open_bump_pull_request_is_skipped(up: ModuleType) -> None:
+    pulls = (
+        '[{"head": {"ref": "chore/update-pinned-tools-20261231-195211"},'
+        ' "html_url": "https://example.invalid/pull/13"}]'
+    )
+    assert up.skip_reason(ORIGIN, fake_api("false", pulls)) == (
+        "an earlier pinned-tools pull request is still open: https://example.invalid/pull/13"
+    )
+
+
+def test_a_repo_that_cannot_be_read_is_skipped(up: ModuleType) -> None:
+    def api(_args: list[str]) -> str:
+        raise subprocess.CalledProcessError(1, ["gh"], "", "HTTP 404: Not Found")
+
+    assert up.skip_reason(ORIGIN, api) == ("could not read the repo on GitHub: HTTP 404: Not Found")
+    assert up.skip_reason(ORIGIN, fake_api("false", "not json")).startswith(
+        "could not read the repo on GitHub: "
+    )
+
+
+def test_a_remote_without_an_owner_is_skipped(up: ModuleType) -> None:
+    assert up.skip_reason("demo", fake_api("false", "[]")) == (
+        "cannot derive OWNER/NAME from the origin remote"
+    )
+
+
+@pytest.mark.parametrize("pulls", [None, {}, [None], [{"head": None}], [{"head": {"ref": 3}}]])
+def test_malformed_pull_lists_hold_no_bump_pull_request(up: ModuleType, pulls: Any) -> None:
+    assert up.open_bump_prs(pulls) == []
