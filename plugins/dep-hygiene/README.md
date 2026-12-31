@@ -6,7 +6,7 @@ Each is deterministic: a script does the scanning, and the agent reports what it
 | Skill | What it does | Changes anything |
 | ----- | ------------ | ---------------- |
 | `check-cooldowns` | Reports where the dependency cool-down is missing or too short, on the machine and in repos | No |
-| `check-pinned-tools` | Reports outdated GitHub Action SHAs, uv versions, `exclude-newer` dates, and pre-commit revs | No |
+| `check-pinned-tools` | Reports outdated GitHub Action SHAs, uv versions, `exclude-newer` dates, pre-commit revs, and tools pinned through `uvx`, `npx`, or `docker` | No |
 | `check-stale-locks` | Reports which packages in each `uv.lock` would move on `uv lock --upgrade` | No |
 | `check-dependabot-prs` | Reports whether each open Dependabot pull request is ready to merge | No |
 | `refresh-uv-locks` | Refreshes stale `uv.lock` files and opens one pull request per repo | Opens pull requests |
