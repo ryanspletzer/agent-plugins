@@ -20,8 +20,10 @@ The git hooks file is rendered by ``write_git_hooks`` for the CI the repo will
 have once the plan is applied, so its hooks and pins match that workflow.
 
 The house baseline does not apply to someone else's project, so a clone whose
-``origin`` is another owner's GitHub repo is BLOCKED. A clone with no origin
-yet, such as a repo just created, is scaffolded.
+``origin`` is another owner's GitHub repo is BLOCKED, and so is a fork under
+the owner's own account, which one read-only ``gh api`` call finds out. A clone
+with no origin yet, or whose repo is not on GitHub yet, is scaffolded. Where
+``gh`` cannot answer, the plan carries a note saying the fork check did not run.
 
 Without ``--apply`` it is a dry run that prints the plan. Decisions are pure
 functions over names and text; only ``collect`` and ``apply_plan`` touch the
@@ -33,6 +35,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -89,6 +93,9 @@ AGENTS_STUB = (
 )
 # Any of these names, with any extension, is the repo's license already.
 LICENSE_STEMS = ("LICENSE", "LICENCE", "COPYING")
+# `owner/name` in an https, ssh, or scp-style GitHub remote URL.
+ORIGIN_SLUG_RE = re.compile(r"github\.com[:/]+([^/]+/[^/]+?)(?:\.git)?/?$")
+GH_TIMEOUT_SECONDS = 20
 
 
 class Blocked(Exception):
@@ -116,6 +123,37 @@ def foreign_owner(origin: str | None, owner: str) -> str | None:
     if named is None or named.lower() == owner.lower():
         return None
     return named
+
+
+def origin_slug(origin: str | None) -> str | None:
+    """Return the ``owner/name`` a GitHub origin URL names, or None."""
+    match = ORIGIN_SLUG_RE.search(origin or "")
+    return match.group(1) if match else None
+
+
+def read_fork_answer(returncode: int, stdout: str, stderr: str) -> str:
+    """Turn one ``gh api repos/OWNER/NAME --jq .fork`` result into a state.
+
+    ``fork``, ``owned``, ``absent`` (GitHub has no such repo yet), or
+    ``unknown`` followed by a colon and why.
+    """
+    answer = stdout.strip()
+    if returncode == 0 and answer in ("true", "false"):
+        return "fork" if answer == "true" else "owned"
+    if "HTTP 404" in stderr:
+        return "absent"
+    lines = stderr.strip().splitlines()
+    return f"unknown: {lines[0] if lines else 'gh gave no answer'}"
+
+
+def fork_note(state: str, slug: str) -> str | None:
+    """The note for a fork check that could not answer, or None."""
+    if not state.startswith("unknown"):
+        return None
+    return (
+        f"Could not check whether {slug} is a fork ({state.partition(': ')[2]}); "
+        "the baseline does not apply to a fork, so confirm it is not one."
+    )
 
 
 def has_license(root_names: set[str]) -> bool:
@@ -264,6 +302,27 @@ def read_assets() -> dict[str, str]:
     return {name: (checker.ASSETS_DIR / name).read_text(encoding="utf-8") for name in names}
 
 
+def fork_state(slug: str) -> str:
+    """Ask GitHub whether ``slug`` is a fork; see ``read_fork_answer``.
+
+    One read-only REST call through ``gh``, which also works in a session that
+    refuses GraphQL.
+    """
+    try:
+        result = subprocess.run(
+            ["gh", "api", f"repos/{slug}", "--jq", ".fork"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=GH_TIMEOUT_SECONDS,
+        )
+    except FileNotFoundError:
+        return "unknown: gh is not installed"
+    except subprocess.TimeoutExpired:
+        return "unknown: gh did not answer in time"
+    return read_fork_answer(result.returncode, result.stdout, result.stderr)
+
+
 def collect(
     root: Path, gated: bool, public: bool, owner: str
 ) -> tuple[list[Create], list[str], list[str]]:
@@ -272,18 +331,25 @@ def collect(
         raise Blocked(f"{root} is not a directory.")
     if not (root / ".git").exists():
         raise Blocked(f"No .git in {root}; run this from a repository root.")
-    other = foreign_owner(install_git_hooks.origin_url(root), owner)
+    origin = install_git_hooks.origin_url(root)
+    other = foreign_owner(origin, owner)
     if other:
         raise Blocked(
             f"origin is {other}'s repo, not one of {owner}'s; "
             "the house baseline does not apply to someone else's project."
         )
+    slug = origin_slug(origin)
+    state = fork_state(slug) if slug else "owned"
+    if state == "fork":
+        raise Blocked(f"{slug} is a fork; the house baseline does not apply to a fork.")
     existing = {path.name for path in root.iterdir()}
     existing |= {path for path in wanted_paths(gated=True, public=True) if (root / path).exists()}
     has_workflow, ci_text = write_git_hooks.read_ci_text(root)
-    return plan_repo(
+    creates, kept, notes = plan_repo(
         root.resolve().name, existing, read_assets(), gated, public, ci_text, has_workflow
     )
+    note = fork_note(state, slug or "")
+    return creates, kept, [*notes, *([note] if note else [])]
 
 
 def apply_plan(root: Path, creates: list[Create]) -> None:

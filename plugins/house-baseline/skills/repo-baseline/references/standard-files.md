@@ -41,14 +41,17 @@ so it is safe on a repo that has some of them.
   For MIT, write the file first.
 
 Outcomes are `CHANGED`, `WOULD_CHANGE`, `IN_SYNC`, `BLOCKED` (not a repository root,
-`origin` is another owner's repo, or `--light` with `--public`), and `FAILED`.
+`origin` is another owner's repo or a fork, or `--light` with `--public`), and `FAILED`.
 The report ends with the steps the script leaves to a person or agent:
 the language's CI job, Dependabot ecosystem, and hooks, the status badge,
 `prek install`, and the repo settings.
 It places no `.devcontainer`, `CHANGELOG.md`, or contribution-policy workflow; those need a reason.
-A clone whose `origin` is another owner's GitHub repo is `BLOCKED`, since the baseline does not apply there;
-a clone with no `origin` yet is scaffolded.
-A fork under Ryan's own account looks like any repo he owns, so do not run the script in one.
+The baseline does not apply to someone else's project, so the script stops at one:
+a clone whose `origin` is another owner's GitHub repo is `BLOCKED`,
+and so is a fork under Ryan's own account, which one read-only `gh api` call finds out.
+A clone with no `origin` yet, or whose repo is not on GitHub yet, is scaffolded.
+Where `gh` is missing or cannot answer, the plan carries a note saying the fork check did not run;
+confirm the repo is not a fork before passing `--apply`.
 
 ## Commit message template
 

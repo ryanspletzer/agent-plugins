@@ -149,8 +149,101 @@ def test_a_clone_of_someone_elses_repo_is_blocked(
 def test_an_owned_or_originless_clone_is_scaffolded(
     repo: Path, monkeypatch: pytest.MonkeyPatch, origin: str | None
 ) -> None:
+    monkeypatch.setattr(SR, "fork_state", lambda _slug: "owned")
     monkeypatch.setattr(SR.install_git_hooks, "origin_url", lambda _path: origin)
     assert go(repo)["outcome"] == "WOULD_CHANGE"
+
+
+OWNED = "https://github.com/ryanspletzer/project.git"
+
+
+def test_a_fork_under_the_owners_account_is_blocked(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = []
+    monkeypatch.setattr(SR.install_git_hooks, "origin_url", lambda _path: OWNED)
+    monkeypatch.setattr(SR, "fork_state", lambda slug: asked.append(slug) or "fork")
+    result = go(repo, "--apply")
+    assert asked == ["ryanspletzer/project"]
+    assert result["outcome"] == "BLOCKED"
+    assert "ryanspletzer/project is a fork" in result["error"]
+    assert snapshot(repo) == {}
+
+
+@pytest.mark.parametrize("state", ["owned", "absent"])
+def test_an_owned_repo_or_one_not_on_github_yet_is_scaffolded(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    monkeypatch.setattr(SR.install_git_hooks, "origin_url", lambda _path: OWNED)
+    monkeypatch.setattr(SR, "fork_state", lambda _slug: state)
+    result = go(repo)
+    assert result["outcome"] == "WOULD_CHANGE"
+    assert result["notes"] == []
+
+
+def test_a_fork_check_that_cannot_answer_is_a_note(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(SR.install_git_hooks, "origin_url", lambda _path: OWNED)
+    monkeypatch.setattr(SR, "fork_state", lambda _slug: "unknown: gh is not installed")
+    result = go(repo)
+    assert result["outcome"] == "WOULD_CHANGE"
+    assert result["notes"] == [
+        "Could not check whether ryanspletzer/project is a fork (gh is not installed); "
+        "the baseline does not apply to a fork, so confirm it is not one."
+    ]
+
+
+def test_no_fork_check_without_a_github_origin(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def never(_slug: str) -> str:
+        raise AssertionError("fork_state was called")
+
+    monkeypatch.setattr(SR, "fork_state", never)
+    for origin in (None, "https://gitlab.example/other/project.git"):
+        monkeypatch.setattr(SR.install_git_hooks, "origin_url", lambda _path, o=origin: o)
+        assert go(repo)["outcome"] == "WOULD_CHANGE"
+    monkeypatch.setattr(
+        SR.install_git_hooks, "origin_url", lambda _path: "https://github.com/other/project"
+    )
+    assert go(repo)["outcome"] == "BLOCKED"
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "stderr", "state"),
+    [
+        (0, "true\n", "", "fork"),
+        (0, "false\n", "", "owned"),
+        (1, "", "gh: Not Found (HTTP 404)\n", "absent"),
+        (1, '{"message":"Not Found"}', "gh: Not Found (HTTP 404)", "absent"),
+        (4, "", "To get started with GitHub CLI, please run:  gh auth login\n", "unknown: To get"),
+        (1, "", "", "unknown: gh gave no answer"),
+        (0, "null\n", "", "unknown: gh gave no answer"),
+    ],
+)
+def test_reading_the_fork_answer(returncode: int, stdout: str, stderr: str, state: str) -> None:
+    assert SR.read_fork_answer(returncode, stdout, stderr).startswith(state)
+
+
+def test_fork_state_without_gh_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(*_args: object, **_kwargs: object) -> None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(SR.subprocess, "run", missing)
+    assert SR.fork_state("a/b") == "unknown: gh is not installed"
+
+
+@pytest.mark.parametrize(
+    ("origin", "slug"),
+    [
+        ("https://github.com/a/b.git", "a/b"),
+        ("git@github.com:a/b.git", "a/b"),
+        ("ssh://git@github.com/a/b/", "a/b"),
+        ("https://gitlab.example/a/b.git", None),
+        (None, None),
+    ],
+)
+def test_origin_slug(origin: str | None, slug: str | None) -> None:
+    assert SR.origin_slug(origin) == slug
 
 
 def test_owner_names_whose_repos_are_scaffolded(
@@ -159,6 +252,7 @@ def test_owner_names_whose_repos_are_scaffolded(
     monkeypatch.setattr(
         SR.install_git_hooks, "origin_url", lambda _path: "https://github.com/acme/project"
     )
+    monkeypatch.setattr(SR, "fork_state", lambda _slug: "owned")
     assert go(repo)["outcome"] == "BLOCKED"
     assert go(repo, "--owner", "acme")["outcome"] == "WOULD_CHANGE"
 
