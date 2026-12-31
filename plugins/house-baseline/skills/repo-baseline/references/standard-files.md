@@ -225,7 +225,41 @@ GitHub applies them to every public repo in the account that lacks its own file 
 - `CONTRIBUTING.md`: only when the repo invites outside contributions.
 - `CHANGELOG.md`: only when the repo publishes releases.
 - `.devcontainer/devcontainer.json`: only when the repo has a real toolchain worth pinning.
-  Place it with the `devcontainer` skill's scaffold, never by hand;
-  every other repo runs in a container through that skill's launcher with nothing committed.
+  Place it with `scripts/scaffold_devcontainer.py`, never by hand; see Devcontainer below.
+  Every other repo commits none.
 - `CODEOWNERS` and a pull request template: not used; Ryan is the sole owner,
   and the pull request body rules live in the house rules (the `house-rules` skill).
+
+## Devcontainer
+
+A committed config runs the repo's work in the house image, `ghcr.io/ryanspletzer/claude-devcontainer`:
+an egress firewall that allows only listed domains, and no signing key, SSH key, or GitHub token inside.
+The container edits, builds, and tests; the host reviews, signs, commits, and pushes.
+
+Place the config with the script.
+It is a dry run that prints the plan and a diff until `--apply` is passed:
+
+```bash
+uv run --script scripts/scaffold_devcontainer.py --path PATH
+```
+
+It writes `.devcontainer/devcontainer.json` from `assets/devcontainer.json`,
+named after the repo and carrying the extensions `.vscode/extensions.json` recommends,
+and adds `ms-vscode-remote.remote-containers` to those recommendations.
+It never overwrites or merges an existing devcontainer config,
+and leaves an `extensions.json` that is missing or not strict JSON alone.
+Outcomes are `CHANGED`, `WOULD_CHANGE`, `IN_SYNC`, `BLOCKED` (not a repository root), and `FAILED`.
+Commit the result in its own pull request.
+
+A committed config keeps these, or the isolation is gone:
+
+- `remoteUser` is `node`, and no feature grants passwordless `sudo` (`common-utils` does).
+- `runArgs` adds only `NET_ADMIN` and `NET_RAW`.
+- `postStartCommand` runs `sudo /usr/local/bin/init-firewall.sh`, with `waitFor` set to it.
+
+To allow extra domains for one repo, bind-mount a read-only `*.txt` file into `/etc/claude-firewall/`.
+
+A repo that configures the host itself, such as a dotfiles or machine-setup repo, gets no container.
+A fork or a clone of someone else's repo gets nothing committed.
+On Ryan's machines a launcher in the home repo's `devcontainer` skill starts a session in the container,
+for a repo with a committed config or without one; the scaffold does not need it.

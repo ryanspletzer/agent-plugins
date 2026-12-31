@@ -85,7 +85,9 @@ Afterwards, confirm with the checker command the script prints.
 ## Forks
 
 The baseline does not apply to forks.
-`origin` is the fork and `upstream` is the parent; sync with `syncremote`.
+`origin` is the fork and `upstream` is the parent.
+Sync by fetching `upstream` and fast-forwarding the default branch;
+Ryan's shells have a `syncremote` function that does it.
 Follow the upstream project's branch, commit, and merge conventions.
 
 ## Exceptions
