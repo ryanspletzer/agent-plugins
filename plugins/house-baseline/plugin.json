@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "house-baseline",
-  "description": "House standards for GitHub repos and code: always-on rules, repo settings, rulesets, standard files, CI, and per-language tooling rules. In Claude Code, hooks check every shell command and block those that break the Python packaging rules",
+  "description": "House standards for GitHub repos and code: always-on rules, repo settings, rulesets, standard files, CI, and per-language tooling rules. In Claude Code, hooks check every shell command and block those that break the Python packaging, git staging and signing, and PowerShell module rules",
   "author": {
     "name": "Ryan Spletzer"
   },

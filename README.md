@@ -11,7 +11,7 @@ OpenAI Codex CLI, GitHub Copilot CLI, Cursor (Grok Build), and the Antigravity C
 | Plugin | What it adds | License |
 | ------ | ------------ | ------- |
 | [`pr-flow`](plugins/pr-flow/README.md) | Scripted pull request flow: open a PR from named files or from one command run in every repo, report why its checks fail, merge it once it is ready, and cut a release | Unlicense |
-| [`house-baseline`](plugins/house-baseline/README.md) | House standards for GitHub repos and code: always-on rules, settings, rulesets, standard files, CI, and per-language tooling rules. In Claude Code, hooks check every shell command and block those that break the Python packaging rules | Unlicense |
+| [`house-baseline`](plugins/house-baseline/README.md) | House standards for GitHub repos and code: always-on rules, settings, rulesets, standard files, CI, and per-language tooling rules. In Claude Code, hooks check every shell command and block those that break the Python packaging, git staging and signing, and PowerShell module rules | Unlicense |
 | [`dep-hygiene`](plugins/dep-hygiene/README.md) | Dependency hygiene checks and fixes: cool-downs, pinned tools, stale uv locks, uv pins, and Dependabot pull requests | Unlicense |
 | [`security-hygiene`](plugins/security-hygiene/README.md) | Security alert triage across GitHub repos: open code scanning alerts and Dependabot alerts, most severe first | Unlicense |
 | [`powershell-style`](plugins/powershell-style/README.md) | PowerShell best practices and style guidance, based on the PoshCode Practice and Style guide | CC BY-SA 4.0 |
