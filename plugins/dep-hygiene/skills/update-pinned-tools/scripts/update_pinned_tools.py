@@ -16,7 +16,9 @@ pin, it moves too, so the documented command stays the one CI runs.
 With no flags the script prints the plan and changes nothing. With `--apply`
 it opens one pull request per repo that has an outdated pin: it branches off
 the default branch, rewrites the pins there, commits, pushes, and opens the
-pull request. The previous checkout is restored afterwards.
+pull request. The previous checkout is restored afterwards. A repo that is
+archived on GitHub, or that still has a pull request from an earlier run open,
+is skipped in both modes.
 
 Usage:
   update_pinned_tools.py [--apply] [--git-root PATH] [--repo NAME ...]
@@ -62,7 +64,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
 import check_pinned_tools as check  # noqa: E402
 from checkout import saved_checkout  # noqa: E402
-from gh_rest import create_pr  # noqa: E402
+from gh_rest import create_pr, remote_repo  # noqa: E402
 from signing import preflight_signing  # noqa: E402
 
 BRANCH_PREFIX = "chore/update-pinned-tools-"
@@ -343,6 +345,62 @@ def format_pr_body(bumps: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+# --- Repos to leave alone ------------------------------------------------
+
+GhApi = Callable[[list[str]], str]
+
+
+def gh_api(args: list[str]) -> str:
+    """Run a `gh api` call and return its output; raises when it fails."""
+    return run(["gh", "api", *args]).strip()
+
+
+def open_bump_prs(pulls: Any) -> list[str]:
+    """Return the URLs of the open pull requests an earlier run of this script opened."""
+    if not isinstance(pulls, list):
+        return []
+    urls = []
+    for pull in pulls:
+        head = pull.get("head") if isinstance(pull, dict) else None
+        ref = head.get("ref") if isinstance(head, dict) else None
+        if isinstance(ref, str) and ref.startswith(BRANCH_PREFIX):
+            urls.append(str(pull.get("html_url")))
+    return urls
+
+
+def skip_reason(origin_url: str, api: GhApi = gh_api) -> str | None:
+    """Say why a repo must be left alone, or None when a pull request can be opened.
+
+    An archived repo refuses the push, and a repo with a pull request from an
+    earlier run still open would get a second one for the same pins. A repo
+    whose state cannot be read is left alone too.
+    """
+    repo = remote_repo(origin_url)
+    if repo is None:
+        return "cannot derive OWNER/NAME from the origin remote"
+    try:
+        archived = api([f"repos/{repo}", "--jq", ".archived"])
+        pulls = json.loads(api([f"repos/{repo}/pulls?state=open&per_page=100"]))
+    except (subprocess.CalledProcessError, OSError, ValueError) as exc:
+        detail = getattr(exc, "stderr", None) or str(exc)
+        return f"could not read the repo on GitHub: {_tail(detail)}"
+    if archived == "true":
+        return "the repo is archived on GitHub"
+    urls = open_bump_prs(pulls)
+    if urls:
+        return f"an earlier pinned-tools pull request is still open: {', '.join(urls)}"
+    return None
+
+
+def repo_skip_reason(repo_path: Path) -> str | None:
+    """Return the reason to leave the repo at `repo_path` alone, or None."""
+    try:
+        origin_url = git(repo_path, "remote", "get-url", "origin")
+    except subprocess.CalledProcessError:
+        return "the repo has no origin remote"
+    return skip_reason(origin_url)
+
+
 # --- Applying ------------------------------------------------------------
 
 
@@ -408,20 +466,28 @@ def update_repo(
         for rel, text in plan.edits.items():
             write_exact(repo_path / rel, text)
         body = format_pr_body(bump_records(plan))
+        pushed = False
         try:
             git(repo_path, "add", "--", *plan.edits)
             git(repo_path, "commit", "-m", COMMIT_TITLE, "-m", body)
             git(repo_path, "push", "-u", "origin", branch)
+            pushed = True
             pr_url = create_pr(repo_path, branch, base, COMMIT_TITLE, body)
         except subprocess.CalledProcessError as exc:
+            detail = _tail(exc.stderr or exc.stdout or "")
+            if pushed:
+                # The branch is on origin, so it is kept for the pull request.
+                return _result(
+                    repo_label, "FAILED", f"branch {branch} is pushed, no PR: {detail}", plan
+                )
             if git(repo_path, "rev-list", "--count", f"origin/{base}..HEAD") == "0":
                 # The commit itself failed (for example, signing was cancelled):
                 # drop the rewritten files so nothing leaks onto the previous
-                # checkout, and remove the empty branch below.
+                # checkout.
                 git(repo_path, "restore", "--staged", "--worktree", "--", *plan.edits)
-                discard_branch = True
-            reason = f"branch {branch}: {_tail(exc.stderr or exc.stdout or '')}"
-            return _result(repo_label, "FAILED", reason, plan)
+            # Nothing reached origin, so the local branch is removed below.
+            discard_branch = True
+            return _result(repo_label, "FAILED", detail, plan)
         return _result(repo_label, "UPDATED", None, plan, pr_url)
     finally:
         if saved_checkout(repo_path) != previous:
@@ -547,7 +613,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    for tool in ("git", "gh") if args.apply else ("git",):
+    for tool in ("git", "gh"):
         if shutil.which(tool) is None:
             sys.exit(f"error: `{tool}` CLI not found on PATH")
 
@@ -582,6 +648,8 @@ def main() -> None:
     for label, path, plan in plans:
         if not plan.edits:
             result = _result(label, "SKIPPED", "no pin could be rewritten", plan)
+        elif (reason := repo_skip_reason(path)) is not None:
+            result = _result(label, "SKIPPED", reason, plan)
         elif not args.apply:
             result = _result(label, "WOULD_UPDATE", None, plan)
         else:
