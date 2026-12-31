@@ -486,3 +486,78 @@ def test_a_remote_without_an_owner_is_skipped(up: ModuleType) -> None:
 @pytest.mark.parametrize("pulls", [None, {}, [None], [{"head": None}], [{"head": {"ref": 3}}]])
 def test_malformed_pull_lists_hold_no_bump_pull_request(up: ModuleType, pulls: Any) -> None:
     assert up.open_bump_prs(pulls) == []
+
+
+# --- UV_EXCLUDE_NEWER -------------------------------------------------------------
+
+CUTOFF = datetime.date(2026, 12, 28)
+DATED = 'env:\n  UV_EXCLUDE_NEWER: "2026-12-02"\n  UV_VERSION: "0.14.0"\n'
+
+
+@pytest.mark.parametrize(
+    ("text", "expected", "old"),
+    [
+        (DATED, DATED.replace("2026-12-02", "2026-12-28"), "2026-12-02"),
+        (
+            "  UV_EXCLUDE_NEWER: 2026-12-27 # cool-down\n",
+            "  UV_EXCLUDE_NEWER: 2026-12-28 # cool-down\n",
+            "2026-12-27",
+        ),
+        ("UV_EXCLUDE_NEWER: '2026-11-01'\r\n", "UV_EXCLUDE_NEWER: '2026-12-28'\r\n", "2026-11-01"),
+        (
+            'a:\n  UV_EXCLUDE_NEWER: "2026-12-10"\nb:\n  UV_EXCLUDE_NEWER: "2026-12-02"\n',
+            'a:\n  UV_EXCLUDE_NEWER: "2026-12-28"\nb:\n  UV_EXCLUDE_NEWER: "2026-12-28"\n',
+            "2026-12-02",
+        ),
+    ],
+)
+def test_an_old_exclude_newer_date_moves_to_the_cutoff(
+    up: ModuleType, text: str, expected: str, old: str
+) -> None:
+    assert up.rewrite_exclude_newer(text, CUTOFF) == (expected, old)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '  UV_EXCLUDE_NEWER: "2026-12-28"\n',
+        '  UV_EXCLUDE_NEWER: "2026-12-30"\n',
+        '  UV_EXCLUDE_NEWER: "2026-13-45"\n',
+        '  UV_EXCLUDE_NEWER: "3 days"\n',
+        '  # UV_EXCLUDE_NEWER: "2026-12-02"\n',
+        '  MY_UV_EXCLUDE_NEWER: "2026-12-02"\n',
+        "  UV_EXCLUDE_NEWER: ${{ vars.DATE }}\n",
+    ],
+)
+def test_other_exclude_newer_values_stay(up: ModuleType, text: str) -> None:
+    assert up.rewrite_exclude_newer(text, CUTOFF) == (text, None)
+
+
+def test_a_pypi_bump_moves_the_workflow_date(up: ModuleType, repo: Path) -> None:
+    write(repo, ".github/workflows/ci.yml", DATED + WORKFLOW)
+    write(repo, ".github/workflows/other.yml", DATED)
+    found = plan(up, repo)
+    assert 'UV_EXCLUDE_NEWER: "2026-12-28"' in found.edits[".github/workflows/ci.yml"]
+    assert "ruff@0.17.8 check" in found.edits[".github/workflows/ci.yml"]
+    assert found.edits[".github/workflows/other.yml"] == DATED.replace("2026-12-02", "2026-12-28")
+    assert found.dates == {
+        ".github/workflows/ci.yml": ("2026-12-02", "2026-12-28"),
+        ".github/workflows/other.yml": ("2026-12-02", "2026-12-28"),
+    }
+    body = up.format_pr_body(up.bump_records(found), up.date_records(found))
+    assert "- `UV_EXCLUDE_NEWER` 2026-12-02 -> 2026-12-28: `.github/workflows/ci.yml`," in body
+
+
+def test_a_bump_of_another_registry_leaves_the_date(up: ModuleType, repo: Path) -> None:
+    write(repo, ".github/workflows/ci.yml", DATED + WORKFLOW)
+    found = plan(up, repo, tools={"markdownlint-cli2", "rhysd/actionlint"})
+    assert 'UV_EXCLUDE_NEWER: "2026-12-02"' in found.edits[".github/workflows/ci.yml"]
+    assert found.dates == {}
+
+
+def test_no_bump_leaves_the_date(up: ModuleType, repo: Path) -> None:
+    write(repo, ".github/workflows/ci.yml", DATED)
+    write(repo, ".pre-commit-config.yaml", "repos: []\n")
+    found = plan(up, repo)
+    assert found.edits == {}
+    assert found.dates == {}

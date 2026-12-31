@@ -20,6 +20,11 @@ pull request. The previous checkout is restored afterwards. A repo that is
 archived on GitHub, or that still has a pull request from an earlier run open,
 is skipped in both modes.
 
+A workflow can hold uv to a fixed `UV_EXCLUDE_NEWER` date, which also keys its
+uv cache. A PyPI pin newer than that date cannot be installed, so when a PyPI
+pin is bumped, each such date that is older than the cool-down cutoff moves to
+the cutoff: today minus `--cooldown-days`.
+
 Usage:
   update_pinned_tools.py [--apply] [--git-root PATH] [--repo NAME ...]
                          [--no-home] [--current] [--owner NAME] [--all-repos]
@@ -96,6 +101,8 @@ class RepoPlan:
     edits: dict[str, str] = field(default_factory=dict)
     # Each bump with the relative paths it changes, in the order found.
     bumps: dict[Bump, list[str]] = field(default_factory=dict)
+    # Relative path -> (old, new) UV_EXCLUDE_NEWER date of a workflow.
+    dates: dict[str, tuple[str, str]] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
 
@@ -204,6 +211,33 @@ class DigestResolver:
         return self._cache[key]
 
 
+EXCLUDE_NEWER_RE = re.compile(
+    r"""^([ \t]*UV_EXCLUDE_NEWER:[ \t]*["']?)(\d{4}-\d{2}-\d{2})(?!\d)""", re.MULTILINE
+)
+
+
+def rewrite_exclude_newer(text: str, cutoff: datetime.date) -> tuple[str, str | None]:
+    """Move each `UV_EXCLUDE_NEWER` date in a workflow that is older than `cutoff`.
+
+    Returns (new text, the oldest date that moved or None). A date at or past
+    the cutoff stays, and so does one that is not a real date.
+    """
+    moved: list[str] = []
+
+    def replace(match: re.Match[str]) -> str:
+        try:
+            current = datetime.date.fromisoformat(match.group(2))
+        except ValueError:
+            return match.group(0)
+        if current >= cutoff:
+            return match.group(0)
+        moved.append(match.group(2))
+        return match.group(1) + cutoff.isoformat()
+
+    new_text = EXCLUDE_NEWER_RE.sub(replace, text)
+    return new_text, min(moved) if moved else None
+
+
 # --- Planning ------------------------------------------------------------
 
 
@@ -254,8 +288,13 @@ def plan_repo(
     findings: list[dict[str, Any]],
     tools: set[str] | None,
     digest: DigestLookup,
+    cutoff: datetime.date | None = None,
 ) -> RepoPlan:
-    """Work out the edits that move a repo's outdated pins, changing nothing."""
+    """Work out the edits that move a repo's outdated pins, changing nothing.
+
+    With `cutoff`, a workflow's `UV_EXCLUDE_NEWER` date older than it moves to
+    it when a PyPI pin is bumped, so uv can install the new release.
+    """
     plan = RepoPlan()
 
     def record(bump: Bump, rel: str) -> None:
@@ -301,6 +340,18 @@ def plan_repo(
                     record(bump, rel)
             if new_text != text:
                 plan.edits[rel] = new_text
+
+    if cutoff is not None and any(bump.registry == "pypi" for bump in applied):
+        for path in check.workflow_files(repo_path):
+            rel = str(path.relative_to(repo_path))
+            try:
+                text = plan.edits[rel] if rel in plan.edits else read_exact(path)
+            except (OSError, UnicodeDecodeError):
+                continue
+            new_text, old = rewrite_exclude_newer(text, cutoff)
+            if old is not None:
+                plan.edits[rel] = new_text
+                plan.dates[rel] = (old, cutoff.isoformat())
     return plan
 
 
@@ -315,7 +366,8 @@ def scan(
 ) -> RepoPlan:
     """Read a repo's registry pins as they are checked out and plan their bumps."""
     findings = check.check_registry_pins(repo_label, repo_path, registries, now, cooldown_days)
-    return plan_repo(repo_path, findings, tools, digest)
+    cutoff = (now - datetime.timedelta(days=cooldown_days)).date()
+    return plan_repo(repo_path, findings, tools, digest, cutoff)
 
 
 def bump_records(plan: RepoPlan) -> list[dict[str, Any]]:
@@ -332,8 +384,13 @@ def bump_records(plan: RepoPlan) -> list[dict[str, Any]]:
     ]
 
 
-def format_pr_body(bumps: list[dict[str, Any]]) -> str:
-    """List each bump and the files it changed."""
+def date_records(plan: RepoPlan) -> list[dict[str, str]]:
+    """The plan's `UV_EXCLUDE_NEWER` moves as plain records for the report."""
+    return [{"file": rel, "current": old, "latest": new} for rel, (old, new) in plan.dates.items()]
+
+
+def format_pr_body(bumps: list[dict[str, Any]], dates: list[dict[str, str]] | None = None) -> str:
+    """List each bump and the files it changed, then the dates that moved."""
     lines = [
         "Pins bumped by the `update-pinned-tools` skill,",
         "each to the newest stable release past the dependency cool-down.",
@@ -342,6 +399,11 @@ def format_pr_body(bumps: list[dict[str, Any]]) -> str:
     for bump in bumps:
         files = ", ".join(f"`{rel}`" for rel in bump["files"])
         lines.append(f"- `{bump['name']}` {bump['current']} -> {bump['latest']}: {files}")
+    lines.extend(
+        f"- `UV_EXCLUDE_NEWER` {date['current']} -> {date['latest']}: `{date['file']}`,"
+        " so uv can install the new PyPI pins"
+        for date in dates or []
+    )
     return "\n".join(lines)
 
 
@@ -427,6 +489,7 @@ def _result(
         "reason": reason,
         "pr_url": pr_url,
         "bumps": bump_records(plan) if plan else [],
+        "dates": date_records(plan) if plan else [],
         "notes": list(plan.notes) if plan else [],
     }
 
@@ -465,7 +528,7 @@ def update_repo(
 
         for rel, text in plan.edits.items():
             write_exact(repo_path / rel, text)
-        body = format_pr_body(bump_records(plan))
+        body = format_pr_body(bump_records(plan), date_records(plan))
         pushed = False
         try:
             git(repo_path, "add", "--", *plan.edits)
@@ -505,6 +568,8 @@ def print_result(result: dict[str, Any]) -> None:
     for bump in result["bumps"]:
         files = ", ".join(bump["files"])
         print(f"  {bump['name']}  {bump['current']} -> {bump['latest']}  {files}")
+    for date in result["dates"]:
+        print(f"  UV_EXCLUDE_NEWER  {date['current']} -> {date['latest']}  {date['file']}")
     if result["reason"]:
         print(f"  reason: {result['reason']}")
     for note in result["notes"]:

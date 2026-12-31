@@ -47,6 +47,11 @@ Use it when `~/git` does not exist, as in a cloud session, or when the user asks
   so a release still inside the dependency cool-down is never pinned.
 - A Docker Hub image pinned by digest gets the digest of the new tag.
   When that digest cannot be found, the pin is left as it is and a `note:` says so.
+- When a PyPI pin is bumped, a workflow's `UV_EXCLUDE_NEWER` date that is older than the cool-down cutoff
+  (today minus `--cooldown-days`) moves to the cutoff.
+  uv cannot install a release newer than that date, and a workflow that keys its uv cache on the date
+  needs it to change before the new tool is fetched.
+  The report lists each date that moves.
 - A tracked Markdown file that repeats a bumped pin moves with it,
   so a documented command stays the one CI runs.
   Changelogs and release histories are left alone.
