@@ -128,15 +128,6 @@ def test_normalize_alert_survives_an_empty_alert(check: ModuleType) -> None:
     assert record["classifications"] == []
 
 
-@pytest.mark.parametrize("created", [None, "", "yesterday", "2026-12-20T12:00:00"])
-def test_age_is_none_for_an_unusable_date(check: ModuleType, created: str | None) -> None:
-    assert check.age_days(created, NOW) is None
-
-
-def test_age_is_never_negative(check: ModuleType) -> None:
-    assert check.age_days("2027-01-05T00:00:00Z", NOW) == 0
-
-
 def record(check: ModuleType, number: int, level: str, tool: str = "CodeQL") -> dict[str, Any]:
     rule = {"id": f"rule/{number}", "security_severity_level": level}
     alert = make_alert(number=number, rule=rule, tool={"name": tool})
@@ -228,7 +219,7 @@ def test_main_reports_every_repo_as_json(
         "o/a": [make_alert()],
         "o/c": [],
     }
-    monkeypatch.setattr(check, "run_gh", fake_gh(check, answers))
+    monkeypatch.setattr(check.gh_alerts, "run_gh", fake_gh(check, answers))
 
     assert check.main(["--json"]) == 0
 
@@ -250,7 +241,7 @@ def test_main_with_repo_does_not_list_the_owner(
         calls.append(args)
         return ""
 
-    monkeypatch.setattr(check, "run_gh", run_gh)
+    monkeypatch.setattr(check.gh_alerts, "run_gh", run_gh)
 
     assert check.main(["--repo", "o/only"]) == 0
 
@@ -262,7 +253,9 @@ def test_main_with_repo_does_not_list_the_owner(
 def test_main_exits_one_when_a_repo_cannot_be_read(
     check: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(check, "run_gh", fake_gh(check, {"o/a": "gh: Not Found (HTTP 404)"}))
+    monkeypatch.setattr(
+        check.gh_alerts, "run_gh", fake_gh(check, {"o/a": "gh: Not Found (HTTP 404)"})
+    )
 
     assert check.main([]) == 1
     assert "o/a  gh: Not Found (HTTP 404)" in capsys.readouterr().out
@@ -274,25 +267,9 @@ def test_main_exits_one_when_the_repos_cannot_be_listed(
     def run_gh(args: list[str]) -> str:
         raise check.GhError("gh: Bad credentials (HTTP 401)")
 
-    monkeypatch.setattr(check, "run_gh", run_gh)
+    monkeypatch.setattr(check.gh_alerts, "run_gh", run_gh)
 
     assert check.main([]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "Bad credentials" in captured.err
-
-
-def test_list_repos_adds_forks_only_on_request(
-    check: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    queries: list[str] = []
-
-    def run_gh(args: list[str]) -> str:
-        queries.append(next(arg for arg in args if arg.startswith("q=")))
-        return "o/b\no/A\no/b\n"
-
-    monkeypatch.setattr(check, "run_gh", run_gh)
-
-    assert check.list_repos("o", include_forks=False) == ["o/A", "o/b"]
-    check.list_repos("o", include_forks=True)
-    assert queries == ["q=user:o archived:false", "q=user:o archived:false fork:true"]

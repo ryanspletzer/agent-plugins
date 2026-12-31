@@ -24,6 +24,13 @@ Dependabot pull requests are not here either; the `dep-hygiene` plugin reports a
 - [`uv`](https://docs.astral.sh/uv/) on `PATH`; the scripts are PEP 723 standalone scripts.
 - An authenticated [`gh`](https://cli.github.com/) CLI that can read the repos' security alerts.
 
+## Layout
+
+`lib/gh_alerts.py` holds what the scripts share: the `gh api` call, the repo listing,
+the paged read of an alerts endpoint, and an alert's age.
+Each script imports it by a path relative to its own file,
+so the skills work only when the plugin is installed whole.
+
 ## Installation
 
 In Claude Code, after adding the `ryanspletzer` marketplace:

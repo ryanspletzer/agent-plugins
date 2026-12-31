@@ -19,12 +19,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
+
+# The plugin's shared code, two levels above this skill's scripts directory.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
+
+import gh_alerts
+from gh_alerts import GhError, age_days, list_repos
 
 # Most severe first. GitHub gives security alerts a security severity level;
 # every other alert carries only its rule's severity, ranked below those.
@@ -40,33 +46,10 @@ ALERTS_JQ = ".[] | del(.rule.help)"
 WORKERS = 8
 
 
-class GhError(Exception):
-    """A `gh api` call failed; the message is what gh wrote to stderr."""
-
-
-def run_gh(args: list[str]) -> str:
-    """Run `gh api` with the given arguments and return its stdout."""
-    result = subprocess.run(["gh", "api", *args], capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        raise GhError(result.stderr.strip() or f"gh api {' '.join(args)} failed")
-    return result.stdout
-
-
-def list_repos(owner: str, include_forks: bool) -> list[str]:
-    """Return OWNER/NAME for each of the owner's repos that is not archived."""
-    query = f"user:{owner} archived:false"
-    if include_forks:
-        query += " fork:true"
-    args = ["--paginate", "--method", "GET", "search/repositories"]
-    args += ["-f", f"q={query}", "-F", "per_page=100", "--jq", ".items[].full_name"]
-    return sorted(set(run_gh(args).split()), key=str.lower)
-
-
 def fetch_alerts(repo: str) -> list[dict[str, Any]]:
     """Return the repo's open alerts on its default branch, as GitHub gives them."""
-    args = ["--paginate", f"repos/{repo}/code-scanning/alerts?state=open&per_page=100"]
-    lines = run_gh([*args, "--jq", ALERTS_JQ]).splitlines()
-    return [json.loads(line) for line in lines if line.strip()]
+    path = f"repos/{repo}/code-scanning/alerts?state=open&per_page=100"
+    return gh_alerts.read_alerts(path, ALERTS_JQ)
 
 
 def classify_failure(stderr: str) -> tuple[str, str]:
@@ -93,17 +76,6 @@ def severity_of(alert: dict[str, Any]) -> str:
         if value in RANK:
             return value
     return "unknown"
-
-
-def age_days(created_at: object, now: datetime) -> int | None:
-    """Return whole days since the alert was created, or None if the date is unusable."""
-    try:
-        created = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if created.tzinfo is None:
-        return None
-    return max((now - created).days, 0)
 
 
 def normalize_alert(repo: str, alert: dict[str, Any], now: datetime) -> dict[str, Any]:
