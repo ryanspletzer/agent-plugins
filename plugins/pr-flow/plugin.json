@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pr-flow",
-  "description": "Scripted pull request flow: open a PR from named files or from one command run in every repo, report why its checks fail, then merge it once it is ready",
+  "description": "Scripted pull request flow: open a PR from named files or from one command run in every repo, report why its checks fail, merge it once it is ready, and cut a release",
   "author": {
     "name": "Ryan Spletzer"
   },
@@ -11,6 +11,7 @@
   "keywords": [
     "git",
     "github",
-    "pull-request"
+    "pull-request",
+    "release"
   ]
 }

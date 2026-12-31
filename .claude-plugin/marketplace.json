@@ -18,12 +18,13 @@
     {
       "name": "pr-flow",
       "source": "./plugins/pr-flow",
-      "description": "Scripted pull request flow: open a PR from named files or from one command run in every repo, report why its checks fail, then merge it once it is ready",
+      "description": "Scripted pull request flow: open a PR from named files or from one command run in every repo, report why its checks fail, merge it once it is ready, and cut a release",
       "category": "productivity",
       "tags": [
         "git",
         "github",
-        "pull-request"
+        "pull-request",
+        "release"
       ]
     },
     {

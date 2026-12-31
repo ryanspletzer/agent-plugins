@@ -152,6 +152,9 @@ These apply only to repos that publish something (a package, an extension, a plu
   so an upload after that fails.
 - A published version is never changed.
   A fix is a new patch version.
+- Cut a release with the `cut-release` skill of the `pr-flow` plugin:
+  it picks the version, moves the changelog's `[Unreleased]` entries into its section,
+  and pushes the signed tag once the release pull request is merged.
 
 The checker reports a repo that has a `release.yml` and no `CHANGELOG.md`,
 and one whose `release.yml` never reads the file.
