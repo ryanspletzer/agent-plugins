@@ -6,16 +6,18 @@ Each is deterministic: a script does the reading, and the agent reports what it 
 | Skill | What it does | Changes anything |
 | ----- | ------------ | ---------------- |
 | `check-code-scanning-alerts` | Reports every open code scanning alert, CodeQL's included, most severe first, and the repos with no analysis | No |
+| `check-dependabot-alerts` | Reports every open Dependabot alert, most severe first, with the package, its scope, and the fixed version | No |
 
 ## Scope
 
-The skill queries GitHub for every repo the owner has that is not archived, forks excluded;
-it needs no local clones.
-`--repo OWNER/NAME` limits it to one repo, `--owner NAME` points it at another owner,
+Each skill queries GitHub for every repo the owner has that is not archived, forks excluded;
+neither needs local clones.
+`--repo OWNER/NAME` limits a skill to one repo, `--owner NAME` points it at another owner,
 and `--include-forks` adds the forks.
 
-Whether code scanning should be on in a repo is not this plugin's question:
+Whether code scanning or Dependabot alerts should be on in a repo is not this plugin's question:
 the `repo-baseline` skill of the `house-baseline` plugin checks that.
+Dependabot pull requests are not here either; the `dep-hygiene` plugin reports and merges those.
 
 ## Requirements
 

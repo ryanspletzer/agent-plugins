@@ -1,6 +1,6 @@
 {
   "name": "security-hygiene",
-  "description": "Security alert triage across GitHub repos: open code scanning alerts, CodeQL's included, most severe first",
+  "description": "Security alert triage across GitHub repos: open code scanning alerts and Dependabot alerts, most severe first",
   "author": {
     "name": "Ryan Spletzer"
   },
@@ -11,6 +11,7 @@
     "security",
     "code-scanning",
     "codeql",
+    "dependabot",
     "github"
   ]
 }
