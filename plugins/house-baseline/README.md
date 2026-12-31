@@ -13,8 +13,9 @@ Templates live in each skill's `assets/` directory.
 
 ## Enforcement hooks
 
-In Claude Code the plugin also runs five hooks before every shell command.
-Each blocks one way of breaking the Python packaging rules in `house-rules` and names the command to use instead,
+In Claude Code the plugin also runs nine hooks before every shell command.
+Each blocks one way of breaking a rule in `house-rules` that leaves no room for judgment
+(Python packaging, git staging, signing and git hooks, PowerShell modules) and names what to do instead,
 so the rules hold in a session that never loaded the skill, including a cloud session.
 
 | Hook | Blocks |
@@ -24,8 +25,15 @@ so the rules hold in a session that never loaded the skill, including a cloud se
 | `check-uv-venv.py` | `python -m venv` and `virtualenv`, in favor of `uv venv` |
 | `check-uv-pytest.py` | bare `pytest`, in favor of `uv run pytest` |
 | `check-uv-cooldown.py` | `uvx`, `uv tool`, `uv run --with`, and `uv pip install` without `--exclude-newer "3 days"` |
+| `check-python-script.py` | a script file run with bare `python`, in favor of `uv run`; `-c`, stdin, `-m`, a venv's interpreter, and the hooks themselves pass |
+| `check-git-bypass.py` | `--no-verify`, `--no-gpg-sign`, `git commit -n`, a `-c` or `git config` change that turns signing off or moves `core.hooksPath`, and `SKIP=` on a commit |
+| `check-git-staging.py` | `git add -A`, `-u`, `.`, and the like, and `git commit -a`, in favor of naming each file |
+| `check-psresourceget.py` | the legacy PowerShellGet cmdlets in a `pwsh` command, in favor of the PSResourceGet ones |
 
 The hooks only block or stay silent; they never approve a command.
+A blocked command is one the agent ran: a person at the shell is not affected.
+Two house rules have no hook because they depend on whose repo it is:
+the merge method, and pushing to a default branch.
 They need `python3` on `PATH` and use only the standard library.
 Other tools do not load them from the plugin.
 

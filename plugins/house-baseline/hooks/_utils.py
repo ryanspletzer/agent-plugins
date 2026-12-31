@@ -243,3 +243,46 @@ def under_uv_run(tokens: list[str], name: re.Pattern[str]) -> list[str]:
         if name.fullmatch(program(tokens[i:])):
             return tokens[i:]
     return []
+
+
+# git's own options that take their value as the next token, so the value is
+# not mistaken for the subcommand: `git -C repo add x` runs `add`.
+GIT_VALUE_OPTIONS = {
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
+    "--config-env", "--super-prefix",
+}  # fmt: skip
+
+
+def git_command(tokens: list[str]) -> tuple[list[str], str, list[str]] | None:
+    """Split a git command into its own options, its subcommand, and that one's arguments.
+
+    `git -C repo commit -m x` yields `(["-C", "repo"], "commit", ["-m", "x"])`.
+    Returns None for a command that is not git, or that names no subcommand.
+    """
+    if program(tokens) != "git":
+        return None
+    i = 1
+    while i < len(tokens) and tokens[i].startswith("-"):
+        i += 2 if tokens[i] in GIT_VALUE_OPTIONS else 1
+    if i >= len(tokens):
+        return None
+    return tokens[1:i], tokens[i], tokens[i + 1 :]
+
+
+def has_short_flag(args: list[str], letter: str, value_letters: str) -> bool:
+    """Whether a short option is given, alone or in a cluster such as `-am`.
+
+    A cluster is read up to the first letter that takes a value, since the
+    rest of the token is that value: in `-mn` the `n` is a commit message.
+    Arguments after `--` are paths.
+    """
+    for arg in args:
+        if arg == "--":
+            return False
+        if re.fullmatch(r"-[A-Za-z]+", arg):
+            for char in arg[1:]:
+                if char == letter:
+                    return True
+                if char in value_letters:
+                    break
+    return False
