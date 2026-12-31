@@ -226,8 +226,11 @@ def simple_commands(command: str) -> list[list[str]]:
 
 
 def program(tokens: list[str]) -> str:
-    """The program name of a simple command, without its directory."""
-    return tokens[0].rsplit("/", 1)[-1]
+    """The program name of a simple command, without its directory.
+
+    Empty for a command that runs nothing, such as a lone `FOO=1`.
+    """
+    return tokens[0].rsplit("/", 1)[-1] if tokens else ""
 
 
 def under_uv_run(tokens: list[str], name: re.Pattern[str]) -> list[str]:

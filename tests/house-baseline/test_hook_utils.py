@@ -81,6 +81,12 @@ def test_program_drops_the_directory() -> None:
     assert utils.program(["pip"]) == "pip"
 
 
+def test_program_is_empty_for_a_command_that_runs_nothing() -> None:
+    assert utils.program([]) == ""
+    assert utils.git_command(utils.command_tokens("FOO=1")) is None
+    assert utils.git_command(utils.command_tokens("")) is None
+
+
 def test_under_uv_run() -> None:
     python = re.compile(r"python3?")
     assert utils.under_uv_run(["python", "-m", "venv"], python) == ["python", "-m", "venv"]
