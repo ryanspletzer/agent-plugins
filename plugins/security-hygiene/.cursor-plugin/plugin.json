@@ -1,7 +1,7 @@
 {
   "name": "security-hygiene",
   "version": "1.0.0",
-  "description": "Security alert triage across GitHub repos: open code scanning alerts, CodeQL's included, most severe first",
+  "description": "Security alert triage across GitHub repos: open code scanning alerts and Dependabot alerts, most severe first",
   "logo": "assets/icon.png",
   "author": {
     "name": "Ryan Spletzer"
@@ -13,6 +13,7 @@
     "security",
     "code-scanning",
     "codeql",
+    "dependabot",
     "github"
   ]
 }
