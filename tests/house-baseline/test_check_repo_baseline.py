@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import importlib.util
+import json
 from pathlib import Path
 from types import ModuleType
 
@@ -153,6 +154,42 @@ def test_code_scanning_unavailable_reads_as_none(
 
     monkeypatch.setattr(cb, "gh_json", fail)
     assert cb.read_code_scanning(OWNER, "demo") is None
+
+
+AI_SCAN_OFF = {
+    "pr_scan": "disabled",
+    "repository_scan": "disabled",
+    "scheduled_repository_scan": "disabled",
+}
+
+
+def test_ai_scan_asset_turns_every_switch_off() -> None:
+    assert json.loads((ASSETS / "repo-ai-scan.json").read_text()) == AI_SCAN_OFF
+
+
+def test_ai_scan_switch_that_is_on_is_a_finding(cb: ModuleType) -> None:
+    have = {**AI_SCAN_OFF, "pr_scan": "enabled"}
+    assert cb.ai_scan_findings(have, AI_SCAN_OFF) == {
+        "pr_scan": "AI Scan pr_scan is 'enabled', expected 'disabled'"
+    }
+
+
+@pytest.mark.parametrize("have", [None, AI_SCAN_OFF])
+def test_ai_scan_off_or_unavailable_is_no_finding(
+    cb: ModuleType, have: dict[str, str] | None
+) -> None:
+    assert cb.ai_scan_findings(have, AI_SCAN_OFF) == {}
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_ai_scan_unavailable_reads_as_none(
+    cb: ModuleType, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    def fail(path: str) -> object:
+        raise cb.GhError(status, f"HTTP {status}")
+
+    monkeypatch.setattr(cb, "gh_json", fail)
+    assert cb.read_ai_scan(OWNER, "demo") is None
 
 
 def test_workflow_text_skips_the_auto_close_workflow(

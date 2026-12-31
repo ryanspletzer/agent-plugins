@@ -6,7 +6,7 @@
 """Report drift of GitHub repos from the house baseline.
 
 Loads the baseline from `../assets/` (`repo-settings.json`,
-`repo-security-public.json`, `protect-main.ruleset.json`,
+`repo-security-public.json`, `repo-ai-scan.json`, `protect-main.ruleset.json`,
 `protect-release-tags.ruleset.json`), lists the owner's
 non-fork, non-archived repos via `gh api`, and prints one finding per
 deviation. This script is strictly read-only: it only issues `gh api` GET
@@ -78,9 +78,12 @@ CI_CONFIG_FILES = {
 UNCHECKED = (
     "Not checked (no API; see references/github-settings.md): "
     "grouped security updates, malware alerts, automatic dependency submission, "
+    "Copilot Autofix, agentic autofix, scan for AI applications, "
     "commit comments, and the account's defaults for new repositories."
 )
 CODEQL_ACTION = "github/codeql-action"
+# The AI Scan switches a public repo carries, as the ai-scan endpoint names them.
+AI_SCAN_ASSET = "repo-ai-scan.json"
 # zizmor audits workflows, so CodeQL's `actions` language alone asks for nothing.
 CODEQL_SKIPPED_LANGUAGES = {"actions"}
 # The workflow a repo publishes from, under either extension.
@@ -648,6 +651,30 @@ def code_scanning_finding(setup: dict[str, Any] | None, workflow_text: str) -> s
     return f"CodeQL default setup is not configured (languages: {', '.join(languages)})"
 
 
+def read_ai_scan(owner: str, name: str) -> dict[str, Any] | None:
+    """The repo's AI Scan switches, or None where AI Scan is unavailable."""
+    try:
+        return gh_json(f"repos/{owner}/{name}/code-scanning/ai-scan")
+    except GhError as err:
+        if err.status in (403, 404):
+            return None
+        raise
+
+
+def ai_scan_findings(have: dict[str, Any] | None, want: dict[str, Any]) -> dict[str, str]:
+    """Check 18: each AI Scan switch matches the baseline; they consume AI credits.
+
+    Returns the finding for each differing switch, keyed by the switch's name.
+    """
+    if not have:
+        return {}
+    return {
+        key: f"AI Scan {key} is {have.get(key)!r}, expected {value!r}"
+        for key, value in want.items()
+        if have.get(key) != value
+    }
+
+
 def names_changelog(workflow: str) -> bool:
     """True if a workflow names the changelog outside a comment line."""
     return any(
@@ -807,6 +834,11 @@ def scan_repo(
             finding = f"could not read CodeQL default setup ({describe(err)})"
         if finding:
             findings.append(finding)
+        try:
+            scan = ai_scan_findings(read_ai_scan(owner, name), load_asset(AI_SCAN_ASSET))
+            findings += scan.values()
+        except GhError as err:
+            findings.append(f"could not read AI Scan ({describe(err)})")
     else:
         findings += check_private_dependabot(owner, name)
 
