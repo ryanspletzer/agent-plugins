@@ -70,11 +70,22 @@ PRs of other ecosystems are classified as before.
 Release dates are looked up only for PRs that would otherwise be `READY`.
 The effective date is the later of the release publication date
 and the tagged commit's committer date.
+
+Where the GitHub API call fails,
+as it does in a cloud session for every repo not attached to it,
+the script fetches the tag from `https://github.com` with anonymous `git`
+and uses the later of its tagger date and its commit's committer date.
+Git cannot show when the release was published,
+so the report adds a `note:` line to each PR with a date read this way,
+whatever its verdict.
+Relay those notes to the user.
+
 The gate fails closed:
 a PR whose body yields no parsable updates,
-or any bumped version whose date cannot be found,
+or any bumped version whose date neither the API nor git gives,
 is `COOLING_DOWN`.
-The JSON report carries a `cooling_down` list per PR.
+The JSON report carries a `cooling_down` list per PR,
+and a `git_dates` list of the versions dated from git.
 
 ## Note
 
@@ -86,7 +97,7 @@ the script reads the same things over the REST API.
 REST gives no review decision, so there a pull request that GitHub reports as blocked
 is `NEEDS_APPROVAL`, whatever rule blocks it.
 
-This skill requires an authenticated `gh` CLI.
+This skill requires an authenticated `gh` CLI, and `git` for the release-date fallback.
 Verify with `gh auth status` if the script reports authentication errors.
 
 ## Merging

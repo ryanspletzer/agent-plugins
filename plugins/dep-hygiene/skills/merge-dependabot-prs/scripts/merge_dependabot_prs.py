@@ -173,6 +173,8 @@ def print_human_report(outcomes: list[dict[str, Any]], owner: str, dry_run: bool
             for blocker in outcome["cooling_down"]:
                 reason += f"\n    cooling down: {check.format_blocker(blocker)}"
             print(f"    skipped: {reason}")
+        for update in outcome["git_dates"]:
+            print(f"    note: {check.format_git_date(update)}")
         if outcome["error"]:
             print(f"    error: {outcome['error']}")
     print()

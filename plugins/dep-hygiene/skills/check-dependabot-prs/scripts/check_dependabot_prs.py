@@ -19,15 +19,17 @@ import argparse
 import contextlib
 import functools
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
@@ -167,6 +169,10 @@ UPDATE_PATTERN = re.compile(
     re.MULTILINE,
 )
 SHA_PATTERN = re.compile(r"[0-9a-fA-F]{7,40}")
+FULL_SHA_LENGTH = 40
+# What a tag may hold to go into a git refspec, where `:` and `*` have a meaning.
+GIT_TAG_PATTERN = re.compile(r"[\w.+/-]+")
+GIT_TIMEOUT_SECONDS = 60
 
 
 class GraphQLRefusedError(Exception):
@@ -260,43 +266,138 @@ def _commit_date(repo: str, ref: str) -> datetime | None:
         return None
 
 
-@functools.cache
-def release_date(repo: str, version: str) -> datetime | None:
-    """Return the latest known release/commit date for a version, or None.
+class ReleaseDate(NamedTuple):
+    """When a version was released, and where that date was read."""
 
-    None means the age could not be established, either because nothing
-    was found or because a lookup failed; callers fail closed on it.
-    """
+    date: datetime
+    source: str  # "github-api", "git-tag", or "git-commit"
+
+
+def run_git(git_dir: str, args: list[str]) -> str | None:
+    """Run git anonymously against `git_dir`; return stdout, or None on any failure."""
+    command = ["git", f"--git-dir={git_dir}", "-c", "credential.helper=", *args]
     try:
-        return _lookup_release_date(repo, version)
-    except GhLookupError:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=GIT_TIMEOUT_SECONDS,
+            # Never ask for credentials: a repo that needs them is simply not found.
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": ""},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def git_date(url: str, ref: str) -> datetime | None:
+    """Return the later of a remote ref's tagger and committer dates, or None.
+
+    Fetches only that ref, one commit deep and without its files, into a
+    temporary repository. A lightweight tag or a commit has no tagger date.
+    """
+    target = "refs/cooldown/target"
+    with tempfile.TemporaryDirectory() as git_dir:
+        if run_git(git_dir, ["init", "--quiet", "--bare"]) is None:
+            return None
+        fetch = ["fetch", "--quiet", "--depth=1", "--filter=tree:0", "--no-tags"]
+        if run_git(git_dir, [*fetch, url, f"{ref}:{target}"]) is None:
+            return None
+        committed = run_git(
+            git_dir, ["log", "-1", "--no-show-signature", "--format=%cI", f"{target}^{{commit}}"]
+        )
+        tagged = run_git(git_dir, ["for-each-ref", "--format=%(taggerdate:iso-strict)", target])
+    # An empty tagger date is a lightweight tag; None is a failed read.
+    if not committed or tagged is None:
+        return None
+    try:
+        dates = [_parse_timestamp(value) for value in (committed, tagged) if value]
+        return max(dates).astimezone(UTC)
+    except ValueError:
         return None
 
 
-def _lookup_release_date(repo: str, version: str) -> datetime | None:
-    """Look up a version's date, raising `GhLookupError` on a failed call.
+def _git_tag_date(repo: str, tag: str) -> datetime | None:
+    """Return a tag's date read over anonymous git, or None."""
+    if not GIT_TAG_PATTERN.fullmatch(tag):
+        return None
+    return git_date(f"https://github.com/{repo}", f"refs/tags/{tag}")
+
+
+@functools.cache
+def release_date(repo: str, version: str) -> ReleaseDate | None:
+    """Return the latest known release/commit date for a version, or None.
 
     Uses the later of the release publication date and the tagged commit's
     committer date: publication can lag the commit, and commit dates can be
     backdated, so the later one is the conservative choice. A hex SHA
     "version" uses its commit date only.
+
+    Where the API call fails, as it does in a cloud session for a repo not
+    attached to it, the tag's own dates are read over anonymous git instead.
+    None means the age could not be established, either because nothing
+    was found or because both lookups failed; callers fail closed on it.
     """
     if SHA_PATTERN.fullmatch(version):
-        return _commit_date(repo, version)
+        return _sha_date(repo, version)
 
     bare = version.removeprefix("v")
     for tag in (f"v{bare}", bare):
-        dates: list[datetime] = []
-        release = run_gh_rest(f"repos/{repo}/releases/tags/{tag}")
-        if release is not None and release.get("published_at"):
-            with contextlib.suppress(ValueError):
-                dates.append(_parse_timestamp(release["published_at"]))
-        commit_date = _commit_date(repo, tag)
-        if commit_date is not None:
-            dates.append(commit_date)
+        dates: list[ReleaseDate] = []
+        try:
+            release = run_gh_rest(f"repos/{repo}/releases/tags/{tag}")
+            if release is not None and release.get("published_at"):
+                with contextlib.suppress(ValueError):
+                    published = _parse_timestamp(release["published_at"])
+                    dates.append(ReleaseDate(published, "github-api"))
+            commit_date = _commit_date(repo, tag)
+            if commit_date is not None:
+                dates.append(ReleaseDate(commit_date, "github-api"))
+        except GhLookupError:
+            tag_date = _git_tag_date(repo, tag)
+            if tag_date is not None:
+                dates.append(ReleaseDate(tag_date, "git-tag"))
+            elif dates:
+                # Published, but the tag could not be read either way.
+                return None
         if dates:
-            return max(dates)
+            return max(dates, key=lambda found: found.date)
     return None
+
+
+def _sha_date(repo: str, sha: str) -> ReleaseDate | None:
+    """Return a commit's date, over git where the API call fails."""
+    try:
+        date, source = _commit_date(repo, sha), "github-api"
+    except GhLookupError:
+        # A remote serves a commit only by its full SHA.
+        if len(sha) != FULL_SHA_LENGTH:
+            return None
+        date, source = git_date(f"https://github.com/{repo}", sha), "git-commit"
+    return ReleaseDate(date, source) if date is not None else None
+
+
+def cooldown_applies(pr: dict[str, Any], cooldown_days: int) -> bool:
+    """Return whether the release-age gate covers a PR."""
+    return cooldown_days > 0 and pr["headRefName"].startswith(GITHUB_ACTIONS_BRANCH_PREFIX)
+
+
+def git_dated_updates(pr: dict[str, Any], cooldown_days: int) -> list[dict[str, Any]]:
+    """Return the gated updates whose release date was read from git, not the API."""
+    if not cooldown_applies(pr, cooldown_days):
+        return []
+    dated = [(*update, release_date(*update)) for update in parse_updates(pr.get("body"))]
+    return [
+        {
+            "dependency": repo,
+            "version": version,
+            "released_at": released.date.isoformat(),
+            "source": released.source,
+        }
+        for repo, version, released in dated
+        if released is not None and released.source != "github-api"
+    ]
 
 
 def cooldown_blockers(
@@ -309,9 +410,7 @@ def cooldown_blockers(
     Fails closed: no parsed updates, or an unknown release date, is a
     blocker. Non-Actions PRs and `cooldown_days <= 0` yield no blockers.
     """
-    if cooldown_days <= 0:
-        return []
-    if not pr["headRefName"].startswith(GITHUB_ACTIONS_BRANCH_PREFIX):
+    if not cooldown_applies(pr, cooldown_days):
         return []
 
     updates = parse_updates(pr.get("body"))
@@ -340,13 +439,13 @@ def cooldown_blockers(
                     "reason": "release date unknown",
                 }
             )
-        elif now - released < window:
+        elif now - released.date < window:
             blockers.append(
                 {
                     "dependency": repo,
                     "version": version,
-                    "released_at": released.isoformat(),
-                    "eligible_at": (released + window).isoformat(),
+                    "released_at": released.date.isoformat(),
+                    "eligible_at": (released.date + window).isoformat(),
                     "reason": f"released less than {cooldown_days} day(s) ago",
                 }
             )
@@ -628,8 +727,10 @@ def build_report(
     """
     verdict_name, checks = verdict(pr)
     blockers: list[dict[str, Any]] = []
+    git_dates: list[dict[str, Any]] = []
     if verdict_name == "READY":
         blockers = cooldown_blockers(pr, cooldown_days, now or datetime.now(UTC))
+        git_dates = git_dated_updates(pr, cooldown_days)
         verdict_name, checks = verdict(pr, blockers)
     return {
         "repo": pr["repository"]["nameWithOwner"],
@@ -639,6 +740,7 @@ def build_report(
         "verdict": verdict_name,
         "failing_checks": checks,
         "cooling_down": blockers,
+        "git_dates": git_dates,
         "mergeable": pr["mergeable"],
         "merge_state_status": pr["mergeStateStatus"],
         "review_decision": pr["reviewDecision"],
@@ -657,6 +759,14 @@ def format_blocker(blocker: dict[str, Any]) -> str:
     if blocker["released_at"] is None:
         return f"{label} {blocker['reason']}"
     return f"{label} released {blocker['released_at'][:10]}, eligible {blocker['eligible_at'][:10]}"
+
+
+def format_git_date(update: dict[str, Any]) -> str:
+    """Render one git-dated update, saying what its date cannot show."""
+    return (
+        f"{update['dependency']} {update['version']} dated {update['released_at'][:10]} "
+        f"from the {update['source'].replace('-', ' ')}; release publication date unknown"
+    )
 
 
 def print_human_report(reports: list[dict[str, Any]], owner: str) -> None:
@@ -679,6 +789,8 @@ def print_human_report(reports: list[dict[str, Any]], owner: str) -> None:
             if report["verdict"] == "COOLING_DOWN":
                 for blocker in report["cooling_down"]:
                     print(f"    cooling down: {format_blocker(blocker)}")
+            for update in report["git_dates"]:
+                print(f"    note: {format_git_date(update)}")
         print()
 
     counts = Counter(report["verdict"] for report in reports)
