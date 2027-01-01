@@ -23,6 +23,12 @@ released less than `--cooldown-days` ago are skipped,
 and so are those whose release age cannot be established (fail closed).
 Other ecosystems are not subject to the gate.
 
+Where the GitHub API cannot give a release date, as in a cloud session,
+the verdict uses the date of the git tag instead.
+Git cannot show when the release was published,
+so the report adds a `note:` line to each PR dated this way, merged or not.
+Relay those notes to the user.
+
 Paths below are relative to this skill's directory,
 the base directory your harness reports when it loads the skill.
 

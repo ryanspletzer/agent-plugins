@@ -44,6 +44,10 @@ def make_pr(**overrides: object) -> dict[str, Any]:
     return pr
 
 
+def api_date(check: ModuleType, days_ago: int) -> Any:
+    return check.ReleaseDate(NOW - timedelta(days=days_ago), "github-api")
+
+
 def failing_rollup() -> dict[str, Any]:
     return {
         "nodes": [
@@ -102,12 +106,12 @@ class TestParseUpdates:
 
 class TestCooldownBlockers:
     def test_old_enough(self, check: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(check, "release_date", lambda repo, version: NOW - timedelta(days=10))
+        monkeypatch.setattr(check, "release_date", lambda repo, version: api_date(check, 10))
         assert check.cooldown_blockers(make_pr(), 3, NOW) == []
 
     def test_too_new(self, check: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
         released = NOW - timedelta(days=1)
-        monkeypatch.setattr(check, "release_date", lambda repo, version: released)
+        monkeypatch.setattr(check, "release_date", lambda repo, version: api_date(check, 1))
         blockers = check.cooldown_blockers(make_pr(), 3, NOW)
         assert len(blockers) == 1
         assert blockers[0]["dependency"] == "actions/checkout"
@@ -216,6 +220,7 @@ class TestLookupFailures:
             return {"commit": {"committer": {"date": "2020-01-01T00:00:00Z"}}}
 
         monkeypatch.setattr(check, "run_gh_rest", fake)
+        monkeypatch.setattr(check, "git_date", lambda url, ref: None)
         assert check.release_date("acme/widget", "1.0.0") is None
         check.release_date.cache_clear()
 
@@ -230,8 +235,9 @@ class TestLookupFailures:
             return {"commit": {"committer": {"date": "2026-10-25T00:00:00Z"}}}
 
         monkeypatch.setattr(check, "run_gh_rest", fake)
-        assert check.release_date("acme/widget", "1.0.0") == datetime(
-            2026, 10, 28, 14, 35, 19, tzinfo=UTC
+        assert check.release_date("acme/widget", "1.0.0") == (
+            datetime(2026, 10, 28, 14, 35, 19, tzinfo=UTC),
+            "github-api",
         )
         check.release_date.cache_clear()
 
